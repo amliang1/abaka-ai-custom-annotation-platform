@@ -1,0 +1,7 @@
+node_modules/
+dist/
+data/
+tmp/
+public/booklets/
+*.zip
+.DS_Store

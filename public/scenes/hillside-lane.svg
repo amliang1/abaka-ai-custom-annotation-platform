@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="800" viewBox="0 0 1200 800">
+  <title>Red hatchback in the hills</title>
+  <defs>
+    <g id="house">
+      <path fill="#fff3cf" d="M0 4h108v89H0z"/>
+      <path fill="#e6b890" d="M73 4h35v89H73z"/>
+      <path fill="#b25742" d="M-8 10l22-27h82l20 27z"/>
+      <path fill="#5b8585" d="M12 22h16v25H12zm32 0h16v25H44zm-32 35h16v25H12zm30 0h21v36H42zm41-35h12v25H83z"/>
+    </g>
+    <g id="pine">
+      <path fill="#314845" d="M-6-80H6v85H-6z"/>
+      <path fill="#184f4b" d="M0-284q10 15 17 61l12 50 4 58 8 34-7 30L5-37l-24-1-18-23 2-37-6-9 8-34 2-39 16-52z"/>
+      <path fill="#437658" d="M0-284l7 75-12 47 4 42-16 19-5 53-15-13 2-37-6-9 8-34 2-39 16-52z"/>
+    </g>
+    <g id="hedge">
+      <path fill="#578442" d="M-114-2q-12-33 18-41-3-23 30-16 21-32 45-21 38-27 58 8 33-7 34 20 33-5 29 17 30 0 25 42l-9 37h-230z"/>
+      <path fill="#9cb642" d="M-111-30q5-11 15-13-3-23 30-16 21-32 45-21 38-27 58 8l-24-3-11 11-21 2-13 23-30-6-14 11z"/>
+      <path fill="#f4d45a" d="M-75-42l10-9 10 9-8 8zm45-21 11-5 5 13-10 4zM9-38l12-6 4 13-11 3z"/>
+    </g>
+    <g id="tire">
+      <circle r="59" fill="#182c33"/><circle r="38" fill="#78918c"/><circle r="33" fill="#e0d6b1"/>
+      <path fill="#4b6360" d="M-6-28H6v12H-6zm0 44H6v12H-6zm-22-22h12V6h-12zm44 0h12V6H16z"/>
+      <circle r="10" fill="#938f7e"/>
+    </g>
+  </defs>
+  <path fill="#91d7dd" d="M0 0h1200v800H0z"/>
+  <path fill="#f8f5d9" d="M0 62h198q40-50 126-26 56-44 119 26l62 10H0zm555 45 228-9q9-42 80-36 33-34 79-11 104-33 157 42l101 13z"/>
+  <path fill="#6bafba" d="M0 229L258 76l56 34 96-24 97 66 118-22 204 110 94-43 277 76v237H0z"/>
+  <path fill="#55949a" d="M0 282l166-94 191 50 154-25 89 28 205-114 117 76 179-34 99 62v375H0z"/>
+  <path fill="#267676" d="M0 281l227-20 146 10 54 37 199 5 178-96 108 16 288-108v433H0z"/>
+  <use xlink:href="#house" transform="translate(405 265) scale(.62)"/><use xlink:href="#house" transform="translate(488 248) scale(.8)"/><use xlink:href="#house" transform="translate(651 267) scale(.71)"/>
+  <use xlink:href="#house" transform="translate(731 233) scale(.86)"/><use xlink:href="#house" transform="translate(822 211) scale(.62)"/>
+  <use xlink:href="#pine" transform="translate(383 337) scale(.64)"/><use xlink:href="#pine" transform="translate(604 344) scale(.8)"/>
+  <use xlink:href="#house" transform="translate(920 164) scale(2.1)"/>
+  <use xlink:href="#pine" transform="translate(921 355) scale(1.1)"/><use xlink:href="#pine" transform="translate(1146 339) scale(1.42)"/>
+  <path fill="#efbd82" d="M0 0h225v412H0z"/>
+  <path fill="#ffe6aa" d="M0 0h101v390H0z"/>
+  <path fill="#275852" d="M11 45h76v153H11zm119 6h66v139h-66z"/>
+  <path fill="none" stroke="#498575" stroke-width="9" d="M18 57h62M18 75h62M18 93h62M18 111h62M18 129h62M18 147h62M18 165h62M18 183h62"/>
+  <use xlink:href="#pine" transform="translate(276 365) scale(1.26)"/>
+  <use xlink:href="#hedge" transform="translate(397 331) scale(1.12)"/><use xlink:href="#hedge" transform="translate(603 363)"/>
+  <use xlink:href="#hedge" transform="translate(872 370) scale(1.37)"/><use xlink:href="#hedge" transform="translate(1122 319) scale(1.43)"/>
+  <use xlink:href="#hedge" transform="translate(147 326) scale(1.42)"/>
+  <path fill="#ffdfaa" d="M0 333h1200v230H0z"/>
+  <path fill="#f6c28e" d="M0 355h1200v23H0zM0 513h1200v33H0z"/>
+  <path fill="#fff1ca" d="M0 323h1200v31H0z"/>
+  <path fill="#af836c" d="M0 543h1200v257H0z"/>
+  <path fill="#675959" d="M0 611h1200v189H0z"/>
+  <path fill="#efc99a" d="M0 542h1200v48H0z"/>
+  <path fill="#f5d793" d="M0 710h195v15H0zm314 0h339v15H314zm460 0h337v15H774z"/>
+  <path fill="#655654" opacity=".32" d="M0 343l272 193 255 26-210 45-317-6zm866-12 66 28 62-20 42 50 23-5 141 43v180l-85-50-36-67-49 10-48-74z"/>
+  <path fill="#323e42" d="M160 637l81-29 557-5 174 45-124 32-476-6z"/>
+  <g id="car">
+    <path fill="#27343a" d="M262 549h645v75H262z"/>
+    <path fill="#e44731" d="M250 601l9-105 69-83q9-13 34-13h246q25 0 42 13l114 92 109 16q35 4 48 56l4 48h-69q-4-79-77-79-68 1-72 79H479q-6-78-75-78-71 0-74 78h-80z"/>
+    <path fill="#ff7650" d="M269 491l64-78 23-8 259 1 27 12-279 1-50 71zm485 15 126 17 19 13-115-11z"/>
+    <path fill="#19373b" d="M289 494l63-76h112v79zm192 3v-79h131q13 0 31 16l89 70z"/>
+    <path fill="#4c8180" d="M306 486l50-60h100v63zm184 3v-63h118q16 0 25 11l78 58z"/>
+    <path fill="#aed6bf" d="M306 486l50-60h74l-51 30zm184-21v-42h78l-45 26zm46 22 63-61h16l-51 62z"/>
+    <path fill="#913735" d="M252 588h77l-5 30h-74zm230 1h221v31H482zm374 0h68v33h-68z"/>
+    <path fill="#262e35" d="M246 588h75v26h-75zm610 0h74v26h-74zM492 519h38v8h-38zm149-30q0-19 18-19l17 12-7 16h-28z"/>
+    <path fill="none" stroke="#963730" stroke-width="3" d="M471 506l8 96h201l8-88z"/>
+    <path fill="#fff4c0" d="M885 545h22l10 24h-28zm-627-31h17v30h-19z"/>
+    <path fill="#ffac43" d="M255 546h19v20h-20zm606 5h13v9h-13z"/>
+    <use xlink:href="#tire" x="404" y="613"/><use xlink:href="#tire" x="780" y="613"/>
+  </g>
+  <path fill="#b94d35" d="M1043 451h111l-14 105h-82z"/>
+  <path fill="#f17f43" d="M1039 451h119v26h-119zm16 27h33v78h-22z"/>
+  <path fill="#2d6650" d="M1091 452l-68-85 59 40-15-63 34 63 26-83-4 82 62-49-58 93z"/>
+  <path fill="#9eaf43" d="M1093 452l-51-47 43 17 8-40 11 48 38-28-23 50z"/>
+</svg>

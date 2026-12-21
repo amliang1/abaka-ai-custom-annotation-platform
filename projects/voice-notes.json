@@ -1,0 +1,74 @@
+{
+  "id": "voice-notes",
+  "name": "Voice notes",
+  "modality": "audio",
+  "instructions": "Transcribe each conversation word for word. Label the first voice Speaker A and the other Speaker B. Start a new turn whenever the speaker changes. Mark the first and last audible words in seconds, leaving out the silence between turns.",
+  "fields": [
+    {
+      "id": "turns",
+      "type": "turns",
+      "label": "Transcript",
+      "help": "Use seconds for start and end. The first voice is Speaker A.",
+      "speakers": ["Speaker A", "Speaker B"],
+      "min": 2
+    }
+  ],
+  "review": {
+    "checks": [
+      "Each turn starts and ends with the speech, without overlaps.",
+      "The speaker labels stay consistent across the recording.",
+      "The transcript includes all spoken words in order."
+    ]
+  },
+  "members": { "maya": "reviewer", "alex": "admin", "jordan": "worker", "sam": "worker" },
+  "items": [
+    {
+      "title": "Meeting receipts",
+      "source": "/audio/meeting-receipts.wav",
+      "seed": {
+        "workerId": "jordan",
+        "annotation": {
+          "turns": [
+            { "start": 0.18, "end": 2.42, "speaker": "Speaker A", "text": "Can you bring the green folder to the meeting?" },
+            { "start": 2.78, "end": 5.02, "speaker": "Speaker B", "text": "Sure. Do you need the receipts too?" },
+            { "start": 5.38, "end": 8.1, "speaker": "Speaker A", "text": "Yes, please put them inside the folder." }
+          ]
+        },
+        "review": { "decision": "fail", "comment": "Listen to the first turn again. Speaker A asks for the blue folder, not the green one." }
+      }
+    },
+    { "title": "Train platform change", "source": "/audio/train-platform.wav", "seed": { "workerId": "jordan" } },
+    { "title": "Bakery pickup", "source": "/audio/bakery-pickup.wav", "seed": { "workerId": "jordan" } },
+    {
+      "title": "Lost keys at the library",
+      "source": "/audio/library-keys.wav",
+      "seed": {
+        "workerId": "jordan",
+        "annotation": {
+          "turns": [
+            { "start": 0.18, "end": 2.76, "speaker": "Speaker A", "text": "I found some keys by the library stairs." },
+            { "start": 3.12, "end": 4.55, "speaker": "Speaker B", "text": "Is there a red tag on them?" },
+            { "start": 4.91, "end": 7.02, "speaker": "Speaker A", "text": "Yes, with a little silver star." },
+            { "start": 7.38, "end": 9.08, "speaker": "Speaker B", "text": "Those are mine. Thank you!" }
+          ]
+        }
+      }
+    },
+    {
+      "title": "Weekend garden shifts",
+      "source": "/audio/garden-shift.wav",
+      "seed": {
+        "workerId": "sam",
+        "annotation": {
+          "turns": [
+            { "start": 0.18, "end": 2.3, "speaker": "Speaker A", "text": "Can we swap shifts at the garden?" },
+            { "start": 2.66, "end": 5.15, "speaker": "Speaker B", "text": "Of course. I'll take Saturday morning." },
+            { "start": 5.51, "end": 7.92, "speaker": "Speaker A", "text": "Perfect. I'll cover Sunday for you." }
+          ]
+        },
+        "review": { "decision": "pass", "comment": "All three turns match the recording, including the change from Saturday to Sunday." }
+      }
+    },
+    { "title": "Photo print order", "source": "/audio/photo-prints.wav" }
+  ]
+}

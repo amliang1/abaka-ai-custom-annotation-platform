@@ -1,0 +1,16 @@
+{
+  "id": "ticket-triage",
+  "name": "Ticket triage",
+  "modality": "text",
+  "instructions": "Route each support message to the team best suited to resolve it.",
+  "members": { "alex": "admin", "maya": "worker", "jordan": "reviewer" },
+  "fields": [
+    { "id": "team", "type": "choice", "label": "Destination", "options": ["Billing", "Account", "Delivery"] },
+    { "id": "evidence", "type": "text", "label": "Supporting phrase", "minLength": 3 }
+  ],
+  "review": { "checks": ["The selected team owns the issue.", "The supporting phrase comes from the ticket."] },
+  "items": [
+    { "title": "Duplicate receipt", "source": "I was billed twice for the same order. Could you refund the second charge?" },
+    { "title": "New phone", "source": "I replaced my phone and can no longer sign in. How do I restore access?" }
+  ]
+}

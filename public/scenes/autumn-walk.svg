@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="800" viewBox="0 0 1200 800">
+  <title>Dog walkers on the sycamore avenue</title>
+  <defs>
+    <g id="tree">
+      <path fill="#95432d" d="M-184-318q-31-56-7-91-16-72 39-81-19-45 19-71 7-66 68-72 33-72 96-45 56-14 75 32 56-9 52 68 45 12 27 65 58 28 22 89 28 66-17 97-20 60-76 45-58 63-123 30-58 25-88-20-81 7-87-46z"/>
+      <path fill="#dc642e" d="M-184-318q-31-56-7-91-16-72 39-81-19-45 19-71 7-66 68-72 33-72 96-45 56-14 75 32 56-9 52 68l-33 1 21 53-39 36 2 76-40 6-5 32-57-7-16 39-50-10-69 44z"/>
+      <path fill="#f4a739" d="M-189-437l9-27 28-26q-19-45 19-71 7-66 68-72 33-72 96-45 56-14 75 32l-68 18-11 54-35-2-28 55-42-4-4 39-36-9-22 49z"/>
+      <path fill="#ffd461" d="M-135-556l45-45 16 26-30 5zm100 54 31-20-22 32zm-147 97 30-19 13 14-26 23zm81-38 23-15 14 14-17 13zm120-94 42-33-17 33z"/>
+      <path fill="#483b38" d="M-47 1q33-20 27-136l-5-116-72-72-37-86 54 76 51 42-18-110 22 43 22 69 59-93 22-83 5 50-5 42 65-43-77 76-48 83L13-95Q16-12 46 2z"/>
+      <path fill="#8e573c" d="M-47 1q33-20 27-136l-5-116-72-72-37-86 47 85 74 63 11 118L-9-8z"/>
+    </g>
+    <g id="leaf"><path fill="currentColor" d="M-15-4l12 1 3-5 2 5 15 1L0 6z"/></g>
+    <pattern id="litter" width="237" height="81" patternUnits="userSpaceOnUse">
+      <use xlink:href="#leaf" color="#f2b046" transform="translate(40 26) rotate(21)"/><use xlink:href="#leaf" color="#a54628" transform="translate(150 63) rotate(-23)"/>
+      <use xlink:href="#leaf" color="#ffda64" transform="translate(199 27) scale(.65)"/><use xlink:href="#leaf" color="#d57230" transform="translate(93 52) scale(.7)"/>
+    </pattern>
+  </defs>
+  <path fill="#ffdc99" d="M0 0h1200v800H0z"/>
+  <circle cx="561" cy="222" r="169" fill="#fff6bc"/>
+  <path fill="#d3a265" d="M0 207l197-47 132 30 74 70 96-2 128 45 31-32 121-2 111-79 310 38v241H0z"/>
+  <path fill="#ae885f" d="M325 421l75-107 69-18 110 41 65-27 42 4 66-43 95-36 110 15 243 53v210H0z"/>
+  <path fill="#8c603d" d="M0 383h1200v417H0z"/>
+  <path fill="#ebbe86" d="M482 384h165l553 250v166H0V657z"/>
+  <path fill="#a88066" d="M544 384h70l586 351v65H0v-42z"/>
+  <path fill="#f8d696" d="M574 408l6-1 13 40-13 1zm9 67h13l22 95h-22zm21 141h27l54 184h-63z"/>
+  <path fill="url(#litter)" d="M0 430h450L0 800zm714 0h486v370zM0 706l1200-26v105H0z"/>
+  <path fill="#423e45" opacity=".43" d="M0 688l551-265-430 267L0 736zm289-77 247-160-191 162-87 187H104zm499-58L626 415l468 281 106 50v54H961z"/>
+  <use xlink:href="#tree" transform="translate(472 396) scale(.27)"/><use xlink:href="#tree" transform="translate(687 404) scale(-.34 .34)"/>
+  <use xlink:href="#tree" transform="translate(390 427) scale(.46)"/><use xlink:href="#tree" transform="translate(798 436) scale(-.55 .55)"/>
+  <use xlink:href="#tree" transform="translate(272 472) scale(.73)"/><use xlink:href="#tree" transform="translate(912 484) scale(-.82 .82)"/>
+  <use xlink:href="#tree" transform="translate(78 584) scale(1.08)"/><use xlink:href="#tree" transform="translate(1114 589) scale(-1.09 1.09)"/>
+  <path fill="#273f47" d="M122 409h12l19 127h-19zm152-14h12l15 114h-17zM130 477l186-22 2 20-186 26z"/>
+  <path fill="#803529" d="M109 415l182-24 3 22-183 24zm5 30 181-23 2 20-179 24zm9 30 181-21 22 13-186 27z"/>
+  <path fill="#f6ac59" d="M109 414l182-24 2 6-182 23zm14 60 181-21 4 5-182 21z"/>
+  <path fill="#593f42" opacity=".74" d="M103 783l238-161 96 1-174 132zm241-52 169-134 42 2-112 94zm315-29 85-72 109-1-127 87z"/>
+  <g id="walker">
+    <path fill="#1b3741" d="M324 441l73 9-5 70 41 91-26 7-59-79z"/>
+    <path fill="#305368" d="M323 440l49 20-12 78-40 84-20-9 18-89z"/>
+    <path fill="#372e31" d="M298 609l26 9 22 10-1 9-54-5zm104-4 26-6 39 15v10l-58 2z"/>
+    <path fill="#a75836" d="M348 280h41l4 22 6 8-7 2-6 12h-11l-2 19-26-7z"/>
+    <path fill="#282d34" d="M349 328q-21-1-25-30t26-32q31-14 43 18l-23 3-5 24z"/>
+    <path fill="#0b5f62" d="M338 321q41 2 52 29l23 136-127 1 28-99z"/>
+    <path fill="#278687" d="M338 331l16 8-19 84 7 64h-56l27-110z"/>
+    <path fill="#ffc95a" d="M339 311l43 11-5 23-46-16zm-6 16 14 5-49 45-27-5z"/>
+    <path fill="#174655" d="M368 345l11 74 53-6-3-25-29 2z"/>
+    <path fill="#a75739" d="M428 388l15-3 10 6-8 13-15 5z"/>
+  </g>
+  <g id="companion">
+    <path fill="#292c3c" d="M497 469h48l9 68-23 60-17-7 14-50-19-40-8 61-9 40-16-4 2-73z"/>
+    <path fill="#6e3f32" d="M475 585l22 5 17 15h-42zm42 2 16 4 16-2 11 9-37 5z"/>
+    <path fill="#77412e" d="M483 355l33-8 7 31-17 13-16-5 1-11-11-4z"/>
+    <path fill="#3d3038" d="M481 361q-8-29 24-27 30-1 34 26l6 28-31 6-9-35z"/>
+    <path fill="#a82f36" d="M506 377q27-1 39 38l22 83-112-2 25-81z"/>
+    <path fill="#ec5841" d="M508 378l16 10 5 67 20 42-94-1 25-81z"/>
+    <path fill="#982b36" d="M501 399l-33 39-25-31 10-13 14 15 16-22z"/>
+    <path fill="#feae38" d="M475 347q4-25 26-24 29-3 36 30l-65-1z"/>
+    <circle cx="515" cy="319" r="10" fill="#ffd577"/>
+    <path fill="#ffb34d" d="M515 380l24 11-6 13-30-4z"/>
+    <path fill="#743f31" d="M544 442l12 16-9 11-13-10z"/>
+  </g>
+  <path stroke="#59342e" stroke-width="4" fill="none" d="M549 460q58 118 239 106"/>
+  <g fill="#553428">
+    <path d="M703 574q28-19 66-11l19-29 9-11 6 18 16 3 18 15q-3 15-18 14l-15 1-24 34-2 23h-12l-1-31-37-5-18 18 7 23h-11l-14-26 4-19q-28 0-27-36 6 21 34 19z"/>
+    <path d="M779 587l18 22 14 8-3 7-22-7-19-19zm-59-1-17 34-21 11-4-10 18-12 9-25z"/>
+  </g>
+  <path fill="#f5c77c" d="M798 544l-9 20 15 10h15q15 1 18-14l-16 1z"/>
+  <path fill="#e35031" d="M771 557l8-11 28 25-8 10z"/>
+  <use xlink:href="#leaf" color="#cd532a" transform="translate(575 149) rotate(22) scale(1.31)"/><use xlink:href="#leaf" color="#eb9d3c" transform="translate(656 314) rotate(-35)"/><use xlink:href="#leaf" color="#ffdc67" transform="translate(1034 340) rotate(-53) scale(1.5)"/>
+</svg>

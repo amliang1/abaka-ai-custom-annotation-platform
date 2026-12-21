@@ -1,0 +1,389 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
+import { Check, ImageOff, Maximize, Minus, MousePointer2, Plus, SquareDashed, Trash2 } from 'lucide-react'
+import type { Box, BoxesField, EditorProps } from '../../shared/types.ts'
+import { PdfPage } from './PdfPage.tsx'
+import './image.css'
+
+type Props = EditorProps<BoxesField, Box[]> & { page?: number }
+type Point = { x: number; y: number }
+type Size = { width: number; height: number }
+const corners = ['nw', 'ne', 'se', 'sw'] as const
+type Operation = 'draw' | 'move' | typeof corners[number]
+type Drag = { id: number; start: Point } & (
+  | { operation: 'pan' }
+  | { operation: Operation; index: number; box: Box }
+)
+
+const colors = ['#2456df', '#bc246a', '#008162', '#7940c9', '#bc4b0d', '#086c93']
+const colorFor = (index: number) => colors[index] ?? `hsl(${index * 137.5} 75% 35%)`
+const clamp = (value: number, lower = 0, upper = 1) => Math.max(lower, Math.min(upper, value))
+
+function transform(box: Box, operation: Operation, delta: Point, minimum: Size): Box {
+  if (operation === 'move') {
+    return { ...box, x: clamp(box.x + delta.x, 0, 1 - box.width), y: clamp(box.y + delta.y, 0, 1 - box.height) }
+  }
+  if (operation === 'draw') {
+    const endX = clamp(box.x + delta.x)
+    const endY = clamp(box.y + delta.y)
+    return {
+      label: box.label, x: Math.min(box.x, endX), y: Math.min(box.y, endY),
+      width: Math.abs(endX - box.x), height: Math.abs(endY - box.y),
+    }
+  }
+  const right = box.x + box.width
+  const bottom = box.y + box.height
+  const minWidth = Math.min(box.width, minimum.width)
+  const minHeight = Math.min(box.height, minimum.height)
+  const left = operation.includes('w') ? clamp(box.x + delta.x, 0, right - minWidth) : box.x
+  const top = operation.includes('n') ? clamp(box.y + delta.y, 0, bottom - minHeight) : box.y
+  return {
+    label: box.label, x: left, y: top,
+    width: operation.includes('e') ? clamp(box.width + delta.x, minWidth, 1 - left) : right - left,
+    height: operation.includes('s') ? clamp(box.height + delta.y, minHeight, 1 - top) : bottom - top,
+  }
+}
+
+function pointInImage(image: HTMLElement, clientX: number, clientY: number): Point {
+  const rect = image.getBoundingClientRect()
+  return { x: (clientX - rect.left) / rect.width, y: (clientY - rect.top) / rect.height }
+}
+
+function centerView(view: HTMLElement, image: HTMLElement, point: Point) {
+  view.scrollLeft = image.offsetLeft + image.offsetWidth * point.x - view.clientWidth / 2
+  view.scrollTop = image.offsetTop + image.offsetHeight * point.y - view.clientHeight / 2
+}
+
+export function ImageEditor(props: Props) {
+  return <Workbench key={`${props.field.id}:${props.source}:${props.title}`} {...props} />
+}
+
+function Workbench({ field, source, page, title, value, onChange, readOnly }: Props) {
+  const viewport = useRef<HTMLDivElement>(null)
+  const image = useRef<HTMLDivElement>(null)
+  const inspector = useRef<HTMLElement>(null)
+  const activeRow = useRef<HTMLDivElement>(null)
+  const zoomCenter = useRef<Point>({ x: 0.5, y: 0.5 })
+  const initialFit = useRef(!!page)
+  const [area, setArea] = useState<Size>({ width: 0, height: 0 })
+  const [size, setSize] = useState<Size | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const [zoom, setZoom] = useState(1)
+  const [selected, setSelected] = useState<number | null>(value.length ? 0 : null)
+  const [newLabel, setNewLabel] = useState(field.classes[0])
+  const [drawing, setDrawing] = useState(!readOnly && !value.length)
+  const [drag, setDrag] = useState<Drag | null>(null)
+  const [draft, setDraft] = useState<Box | null>(null)
+  const current = selected === null ? undefined : value[selected]
+  const draw = drawing && !readOnly
+  const label = current?.label ?? newLabel
+  const gutter = area.width > 600 ? 24 : 16
+  const scale = size ? Math.max(0, Math.min((area.width - 2 * gutter) / size.width, (area.height - 2 * gutter) / size.height)) * zoom : 0
+  const width = (size?.width ?? 0) * scale
+  const height = (size?.height ?? 0) * scale
+  const minimum = { width: Math.min(1, 4 / width), height: Math.min(1, 4 / height) }
+
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      setArea({ width: entry.contentRect.width, height: entry.contentRect.height })
+    })
+    observer.observe(viewport.current!)
+    return () => observer.disconnect()
+  }, [])
+
+  useLayoutEffect(() => {
+    centerView(viewport.current!, image.current!, zoomCenter.current)
+  }, [zoom])
+
+  useLayoutEffect(() => {
+    if (!initialFit.current || !scale) return
+    initialFit.current = false
+    focusPage()
+  }, [scale])
+
+  useLayoutEffect(() => {
+    const panel = inspector.current!
+    const row = activeRow.current?.getBoundingClientRect()
+    if (!row || panel.scrollHeight <= panel.clientHeight) return
+    const bounds = panel.getBoundingClientRect()
+    if (row.bottom > bounds.bottom) panel.scrollTop += row.bottom - bounds.bottom + 8
+    if (row.top < bounds.top) panel.scrollTop -= bounds.top - row.top + 8
+  }, [selected])
+
+  function changeZoom(next: number) {
+    if (!scale || drag) return
+    const rect = viewport.current!.getBoundingClientRect()
+    zoomCenter.current = zoom <= 1 && current
+      ? { x: current.x + current.width / 2, y: current.y + current.height / 2 }
+      : pointInImage(image.current!, rect.left + rect.width / 2, rect.top + rect.height / 2)
+    setZoom(clamp(next, 0.5, 4))
+  }
+
+  function focusPage() {
+    if (!scale || drag) return
+    const fitWidth = (area.width - gutter * 2) / (width / zoom)
+    let target = fitWidth
+    zoomCenter.current = { x: 0.5, y: 0 }
+    if (value.length) {
+      const left = Math.min(...value.map(box => box.x))
+      const top = Math.min(...value.map(box => box.y))
+      const right = Math.max(...value.map(box => box.x + box.width))
+      const bottom = Math.max(...value.map(box => box.y + box.height))
+      const fitHeight = (area.height - gutter * 2) / (height / zoom)
+      target = Math.min(fitWidth / (right - left), fitHeight / (bottom - top))
+      zoomCenter.current = { x: (left + right) / 2, y: (top + bottom) / 2 }
+    }
+    const next = clamp(Math.floor(target * 4) / 4, 1, 4)
+    if (next === zoom) centerView(viewport.current!, image.current!, zoomCenter.current)
+    else setZoom(next)
+  }
+
+  function select(index: number | null, reveal = false) {
+    setDrawing(false)
+    setSelected(index)
+    if (index === null) return
+    const box = value[index]
+    setNewLabel(box.label)
+    if (reveal && zoom > 1) {
+      centerView(viewport.current!, image.current!, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+    }
+  }
+
+  function startDrawing() {
+    const unused = field.requiredClasses && [...field.requiredClasses, ...field.classes].find(name => !value.some(box => box.label === name))
+    setNewLabel(unused || label)
+    setDrawing(true)
+    setSelected(null)
+    viewport.current?.focus({ preventScroll: true })
+  }
+
+  function replace(index: number, box: Box) {
+    const original = value[index]
+    if (readOnly || !original || (original.label === box.label && original.x === box.x && original.y === box.y
+      && original.width === box.width && original.height === box.height)) return
+    onChange(value.map((item, position) => position === index ? box : item))
+  }
+
+  function add(box: Box) {
+    if (readOnly) return
+    onChange([...value, box])
+    setSelected(value.length)
+    setDrawing(false)
+  }
+
+  function remove(index: number) {
+    if (readOnly || drag) return
+    onChange(value.filter((_, position) => position !== index))
+    if (selected !== null && selected >= index) {
+      setSelected(selected === index ? null : selected - 1)
+    }
+    viewport.current?.focus({ preventScroll: true })
+  }
+
+  function chooseClass(name: string) {
+    if (readOnly || drag) return
+    if (current && selected !== null) replace(selected, { ...current, label: name })
+    else startDrawing()
+    setNewLabel(name)
+  }
+
+  function begin(event: PointerEvent<HTMLDivElement>) {
+    if (!scale || drag || !event.isPrimary || (event.button !== 0 && event.button !== 1)) return
+    const target = event.target as HTMLElement
+    const view = event.currentTarget
+    const id = event.pointerId
+    const hit = target.closest<HTMLElement>('[data-box]')
+    const start = pointInImage(image.current!, event.clientX, event.clientY)
+    view.focus({ preventScroll: true })
+    if (event.button === 0 && draw && image.current!.contains(target)) {
+      const box = { x: clamp(start.x), y: clamp(start.y), width: 0, height: 0, label }
+      setDrag({ id, start, operation: 'draw', index: value.length, box })
+    } else if (event.button === 0 && hit) {
+      const index = Number(hit.dataset.box)
+      select(index)
+      if (readOnly) return
+      const operation = corners.find(corner => corner === target.dataset.corner) ?? 'move'
+      setDrag({ id, start, operation, index, box: value[index] })
+    } else if (zoom > 1) {
+      setDrag({ id, operation: 'pan', start: { x: view.scrollLeft + event.clientX, y: view.scrollTop + event.clientY } })
+    } else {
+      if (!draw && event.button === 0) select(null)
+      return
+    }
+    event.preventDefault()
+    view.setPointerCapture(id)
+  }
+
+  function cancel() {
+    setDrag(null)
+    setDraft(null)
+  }
+
+  function update(event: PointerEvent<HTMLDivElement>, finish = false) {
+    if (!drag || event.pointerId !== drag.id) return
+    if (finish) cancel()
+    if (drag.operation === 'pan') {
+      event.currentTarget.scrollLeft = drag.start.x - event.clientX
+      event.currentTarget.scrollTop = drag.start.y - event.clientY
+      return
+    }
+    if (readOnly || !scale) return
+    const point = pointInImage(image.current!, event.clientX, event.clientY)
+    const delta = { x: point.x - drag.start.x, y: point.y - drag.start.y }
+    const box = transform(drag.box, drag.operation, delta, minimum)
+    if (!finish) setDraft(box)
+    else if (drag.operation === 'draw') {
+      if (box.width >= minimum.width && box.height >= minimum.height) add(box)
+    } else if (delta.x || delta.y) replace(drag.index, box)
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return
+    const key = event.key.toLowerCase()
+    if (key === 'escape') {
+      if (drag) cancel()
+      else select(null)
+    } else if (drag || !scale) return
+    else if (key === '+' || key === '=') changeZoom(zoom + 0.25)
+    else if (key === '-') changeZoom(zoom - 0.25)
+    else if (key === '0') changeZoom(1)
+    else if (readOnly) return
+    else if (key === 'v') setDrawing(false)
+    else if (key === 'b') startDrawing()
+    else if (/^[1-9]$/.test(key) && field.classes[Number(key) - 1]) chooseClass(field.classes[Number(key) - 1])
+    else if (key === 'enter' && draw && event.target === viewport.current) {
+      const rect = viewport.current.getBoundingClientRect()
+      const center = pointInImage(image.current!, rect.left + rect.width / 2, rect.top + rect.height / 2)
+      const extent = 0.2 / zoom
+      add({ label, x: clamp(center.x - extent / 2, 0, 1 - extent), y: clamp(center.y - extent / 2, 0, 1 - extent), width: extent, height: extent })
+    } else if (key === 'delete' || key === 'backspace') {
+      const focused = (event.target as HTMLElement).closest<HTMLElement>('[data-box]')
+      const index = focused ? Number(focused.dataset.box) : selected
+      if (index === null || event.repeat) return
+      remove(index)
+    } else if (selected === null || !current || !size) return
+    else if (key.startsWith('arrow')) {
+      const delta = {
+        x: (Number(key === 'arrowright') - Number(key === 'arrowleft')) / size.width,
+        y: (Number(key === 'arrowdown') - Number(key === 'arrowup')) / size.height,
+      }
+      replace(selected, transform(current, event.shiftKey ? 'se' : 'move', delta, minimum))
+    } else return
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
+  const boxes = draft && drag && drag.operation !== 'pan' && !readOnly
+    ? drag.operation === 'draw' ? [...value, draft] : value.map((box, index) => index === drag.index ? draft : box)
+    : value
+
+  return (
+    <section className="im-editor" data-pdf={!!page} aria-label={field.label} onKeyDown={onKeyDown}>
+      <div className="im-workspace">
+        <div className="im-toolbar">
+          {readOnly && !page && <span className="im-dimensions">{size && `${size.width} × ${size.height}`}</span>}
+          {!readOnly && (
+            <div className="im-tools" role="group" aria-label="Annotation tools">
+              <button type="button" aria-label="Select" aria-pressed={!draw} aria-keyshortcuts="V" disabled={!scale} title="Select and move (V)" onClick={() => setDrawing(false)}>
+                <MousePointer2 size={16} /> Select <kbd>V</kbd>
+              </button>
+              <button type="button" aria-label="Draw box" aria-pressed={draw} aria-keyshortcuts="B" disabled={!scale} title="Draw box (B)" onClick={startDrawing}>
+                <SquareDashed size={17} /> Draw box <kbd>B</kbd>
+              </button>
+            </div>
+          )}
+          {page && <a className="im-source" href={source} target="_blank" rel="noreferrer" title="Open original PDF in a new tab">PDF page {page}</a>}
+          <div className="im-zoom" role="group" aria-label="Image zoom">
+            {page && <button type="button" className="im-focus" disabled={!scale} onClick={focusPage}
+              title={value.length ? 'Fit all annotated regions' : 'Fit the page width'}>{value.length ? 'Focus boxes' : 'Fit width'}</button>}
+            <button type="button" aria-label="Zoom out" title="Zoom out (-)" onClick={() => changeZoom(zoom - 0.25)} disabled={!scale || zoom <= 0.5}><Minus size={16} /></button>
+            <span title="Zoom relative to fit">{zoom * 100}%</span>
+            <button type="button" aria-label="Zoom in" title="Zoom in (+)" onClick={() => changeZoom(zoom + 0.25)} disabled={!scale || zoom >= 4}><Plus size={16} /></button>
+            <button type="button" className="im-fit" aria-label="Fit image" title="Fit image (0)" onClick={() => changeZoom(1)} disabled={!scale || zoom === 1}>
+              <Maximize size={15} /> {page ? 'Full page' : 'Fit'}
+            </button>
+          </div>
+        </div>
+        <div
+          ref={viewport} className="im-viewport" role="group" aria-label="Image canvas" tabIndex={0}
+          data-tool={draw ? 'draw' : readOnly ? 'inspect' : 'select'} data-zoomed={zoom > 1} data-panning={drag?.operation === 'pan'}
+          onPointerDown={begin} onPointerMove={event => update(event)} onPointerUp={event => update(event, true)}
+          onLostPointerCapture={cancel} onPointerCancel={cancel}
+        >
+          <div className="im-sheet" style={{ minWidth: width + 2 * gutter, minHeight: height + 2 * gutter }}>
+            <div className="im-photo" ref={image} style={{ width, height }}>
+              {page ? <PdfPage key={retry} source={source} title={title} page={page} onReady={setSize} onError={setFailed} />
+                : <img key={retry} src={source} alt={title} draggable={false}
+                    onLoad={({ currentTarget }) => setSize({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
+                    onError={() => setFailed(true)} />}
+              {!!scale && boxes.map((box, index) => {
+                const active = selected === index
+                const style = {
+                  '--im-color': colorFor(field.classes.indexOf(box.label)),
+                  left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%`,
+                } as CSSProperties
+                return (
+                  <button key={index} type="button" data-box={index} className="im-box" style={style}
+                    aria-label={`Box ${index + 1}: ${box.label}`} aria-pressed={active} tabIndex={draw ? -1 : 0}
+                    onClick={() => select(index)}>
+                    <span className="im-tag" title={box.label} data-inside={box.y * height < 23} data-right={box.x > 0.7}>
+                      <span>{index + 1}</span><span>{box.label}</span>
+                    </span>
+                    {active && !readOnly && corners.map(corner => <span key={corner} className="im-grip" data-corner={corner} />)}
+                  </button>
+                )
+              })}
+            </div>
+            {!size && (failed ? (
+              <div className="im-notice" role="alert">
+                <ImageOff size={24} /> {page ? 'Couldn’t load this PDF page.' : 'Couldn’t load this image.'}
+                <button type="button" onClick={() => { setFailed(false); setRetry(retry + 1) }}>Retry</button>
+              </div>
+            ) : <div className="im-notice" role="status">{page ? 'Loading PDF page…' : 'Loading image…'}</div>)}
+          </div>
+        </div>
+        <div className="im-hints">
+          {size && (draw ? <span>Drag to draw or press <kbd>Enter</kbd> to place a box</span>
+            : !current || readOnly ? <span>{zoom > 1 ? 'Drag the background to pan' : 'Select a box on the image or in the list'}</span>
+            : <><span><kbd>Arrows</kbd> Move</span><span><kbd>Shift + arrows</kbd> Resize</span><span><kbd>Del</kbd> Delete</span></>)}
+        </div>
+      </div>
+      <aside className="im-inspector" aria-label="Box inspector" ref={inspector}>
+        <div className="im-section">
+          <div className="im-heading">
+            <h3>{readOnly ? 'Classes' : 'Class'}</h3>
+            {!readOnly && <span>{selected !== null ? `Box ${selected + 1}` : 'New boxes'}</span>}
+          </div>
+          {field.classes.map((name, index) => {
+            const swatch = <span className="im-swatch" style={{ background: colorFor(index) }} />
+            return readOnly ? (
+              <div className="im-class" key={name}>{swatch}<span>{name}</span><span>{value.filter(box => box.label === name).length}</span></div>
+            ) : (
+              <button key={name} type="button" className="im-class" aria-pressed={label === name} aria-label={name}
+                aria-keyshortcuts={index < 9 ? String(index + 1) : undefined}
+                title={selected !== null ? `Change box ${selected + 1} to ${name}` : `Draw ${name}`} onClick={() => chooseClass(name)}>
+                {swatch}<span>{name}</span>{label === name && <Check size={15} />}{index < 9 && <kbd>{index + 1}</kbd>}
+              </button>
+            )
+          })}
+        </div>
+        <div className="im-section">
+          <div className="im-heading"><h3>{field.label}</h3><span>{value.length}</span></div>
+          {field.help && <p className="im-help">{field.help}</p>}
+          {!value.length && <p className="im-help">No boxes yet.</p>}
+          {value.map((box, index) => (
+            <div key={index} className="im-row" data-box={index} data-selected={index === selected} ref={index === selected ? activeRow : null}>
+              <button type="button" aria-pressed={index === selected} onClick={() => select(index, true)} aria-label={`Select box ${index + 1}: ${box.label}`}>
+                <span className="im-number">{index + 1}</span>
+                <span className="im-swatch" style={{ background: colorFor(field.classes.indexOf(box.label)) }} />
+                <span>{box.label}</span>
+              </button>
+              {!readOnly && <button type="button" className="im-delete" aria-label={`Delete box ${index + 1}: ${box.label}`} title="Delete box" onClick={() => remove(index)}><Trash2 size={15} /></button>}
+            </div>
+          ))}
+        </div>
+      </aside>
+    </section>
+  )
+}

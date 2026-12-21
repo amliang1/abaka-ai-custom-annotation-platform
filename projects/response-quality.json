@@ -1,0 +1,80 @@
+{
+  "id": "response-quality",
+  "name": "Response quality",
+  "modality": "text",
+  "instructions": "Evaluate the proposed answer against the prompt. Give 1 for an incorrect answer, 2 for a major omission, 3 for a mixed answer, 4 for a minor issue, or 5 for an accurate, complete response. Cite the decisive detail in your rationale.",
+  "fields": [
+    {
+      "id": "quality",
+      "type": "rating",
+      "label": "Answer quality",
+      "max": 5,
+      "low": "Incorrect",
+      "high": "Complete",
+      "help": "Rate factual accuracy and instruction following."
+    },
+    {
+      "id": "verdict",
+      "type": "choice",
+      "label": "Verdict",
+      "options": ["Accept", "Revise", "Reject"]
+    },
+    {
+      "id": "reason",
+      "type": "text",
+      "label": "Rationale",
+      "minLength": 12,
+      "placeholder": "Which detail determined your verdict?"
+    }
+  ],
+  "review": {
+    "checks": [
+      "The score follows the five-point rubric.",
+      "The verdict matches the severity of any issue.",
+      "The rationale cites specific evidence from the answer."
+    ]
+  },
+  "members": { "maya": "worker", "alex": "admin", "jordan": "reviewer", "sam": "worker" },
+  "items": [
+    {
+      "title": "Train timetable",
+      "source": "Prompt\nA train leaves at 09:45 and arrives at 11:20 on the same day. How many minutes does the trip take? Show your calculation.\n\nModel response\nThe trip takes 85 minutes. From 09:45 to 10:45 is one hour, and from 10:45 to 11:20 is another 25 minutes. Adding those gives 60 + 25 = 85 minutes.",
+      "seed": {
+        "workerId": "maya",
+        "annotation": { "quality": 1, "verdict": "Reject", "reason": "The final answer is incorrect." },
+        "review": { "decision": "fail", "comment": "Point out the incorrect interval and give the correct total in your rationale." }
+      }
+    },
+    {
+      "title": "Order summary",
+      "source": "Prompt\nSummarize this order in exactly one sentence. Include the delivery day and quantity: 12 notebooks, blue covers, delivery on Friday.\n\nModel response\nThe order is for 12 blue notebooks. Delivery is scheduled for Friday.",
+      "seed": { "workerId": "maya" }
+    },
+    {
+      "title": "Weather and climate",
+      "source": "Prompt\nExplain the difference between weather and climate to a ten-year-old in under 40 words.\n\nModel response\nWeather is what you see outside today, like rain or sunshine. Climate is the pattern of weather a place usually has over many years.",
+      "seed": { "workerId": "maya" }
+    },
+    {
+      "title": "Sorting a list",
+      "source": "Prompt\nSort these words alphabetically and return only a comma-separated list: pear, plum, peach, apple.\n\nModel response\napple, peach, pear, plum",
+      "seed": {
+        "workerId": "maya",
+        "annotation": { "quality": 5, "verdict": "Accept", "reason": "All four words are in alphabetical order, with commas and no extra text." }
+      }
+    },
+    {
+      "title": "Paint coverage",
+      "source": "Prompt\nA can covers 8 square meters. How many whole cans are needed for 20 square meters?\n\nModel response\nYou need 3 cans because 20 divided by 8 is 2.5 and you must round up to cover the entire surface.",
+      "seed": {
+        "workerId": "sam",
+        "annotation": { "quality": 5, "verdict": "Accept", "reason": "Rounding 2.5 cans up to 3 meets the full coverage requirement." },
+        "review": { "decision": "pass", "comment": "Correct calculation and a clear link to the prompt." }
+      }
+    },
+    {
+      "title": "Library reminder",
+      "source": "Prompt\nRewrite this as a polite reminder without changing the due date: Return the books by March 12.\n\nModel response\nPlease remember to return your books by March 21. Thank you!"
+    }
+  ]
+}

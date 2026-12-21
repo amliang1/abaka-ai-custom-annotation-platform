@@ -1,0 +1,29 @@
+{
+  "name": "relay-annotation-workbench",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.12.0"
+  },
+  "scripts": {
+    "demo": "npm ci && npm start",
+    "start": "npm run build && node server/index.ts",
+    "build": "tsc --noEmit && node scripts/prepare-sat.ts && vite build",
+    "serve": "node server/index.ts"
+  },
+  "dependencies": {
+    "lucide-react": "1.17.0",
+    "pdfjs-dist": "6.5.438",
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.12.2",
+    "@types/react": "19.2.15",
+    "@types/react-dom": "19.2.3",
+    "typescript": "5.9.3",
+    "vite": "8.3.4"
+  }
+}

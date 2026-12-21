@@ -1,0 +1,69 @@
+{
+  "id": "street-scenes",
+  "name": "Street scenes",
+  "modality": "image",
+  "instructions": "Draw one tight box around each car, pedestrian, bicycle and bus. Label taxis as cars. Include carried items, mirrors and wheels, but exclude shadows and reflections. If an object is partly hidden, box only the visible portion.",
+  "fields": [
+    {
+      "id": "boxes",
+      "type": "boxes",
+      "label": "Objects",
+      "help": "Box the visible edges of each object. Leave out shadows and reflections.",
+      "classes": ["Car", "Pedestrian", "Bicycle", "Bus"],
+      "min": 1
+    }
+  ],
+  "review": {
+    "checks": [
+      "Every visible target has exactly one box.",
+      "Each box has the right class, including Car for taxis.",
+      "Boxes hug visible edges without cutting off wheels or including shadows."
+    ]
+  },
+  "members": { "maya": "worker", "alex": "admin", "jordan": "reviewer", "sam": "worker" },
+  "items": [
+    {
+      "title": "Café corner",
+      "source": "/scenes/cafe-corner.svg",
+      "seed": {
+        "workerId": "maya",
+        "annotation": {
+          "boxes": [
+            { "label": "Car", "x": 0.395, "y": 0.505, "width": 0.546667, "height": 0.3825 },
+            { "label": "Pedestrian", "x": 0.094167, "y": 0.43625, "width": 0.119167, "height": 0.29375 }
+          ]
+        },
+        "review": { "decision": "fail", "comment": "Add a box around the bicycle outside the café. Include both wheels and the basket." }
+      }
+    },
+    { "title": "Harbor road", "source": "/scenes/harbor-road.svg", "seed": { "workerId": "maya" } },
+    { "title": "Neon rain", "source": "/scenes/neon-rain.svg", "seed": { "workerId": "maya" } },
+    {
+      "title": "Viaduct stop",
+      "source": "/scenes/viaduct-stop.svg",
+      "seed": {
+        "workerId": "maya",
+        "annotation": {
+          "boxes": [
+            { "label": "Bus", "x": 0.08, "y": 0.38, "width": 0.63, "height": 0.4 },
+            { "label": "Pedestrian", "x": 0.78, "y": 0.42, "width": 0.08, "height": 0.37 }
+          ]
+        }
+      }
+    },
+    {
+      "title": "Hillside lane",
+      "source": "/scenes/hillside-lane.svg",
+      "seed": {
+        "workerId": "sam",
+        "annotation": {
+          "boxes": [
+            { "label": "Car", "x": 0.205, "y": 0.5, "width": 0.57, "height": 0.34 }
+          ]
+        },
+        "review": { "decision": "pass", "comment": "The car is the only target. The box includes the roof and tires without the road shadow." }
+      }
+    },
+    { "title": "Autumn walk", "source": "/scenes/autumn-walk.svg" }
+  ]
+}

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="800" viewBox="0 0 1200 800">
+  <title>Two bicycles at the sea wall</title>
+  <defs>
+    <g id="sail">
+      <path fill="#213e53" d="M-66 0H75L56 19H-48zM-5-161H0V0h-5z"/>
+      <path fill="#fff8d9" d="M-9-148V-11h-72zM5-123L70-18H5z"/>
+      <path fill="#e7552e" d="M-9-87v29h-48l15-29zm14-2 14-3 8 14-22 4zM0-161l32 9-32 6z"/>
+      <path fill="#81cec6" d="M-62 28h123l-87 6zm-14 18 72-5 28 8z"/>
+    </g>
+    <g id="wheel" fill="none">
+      <circle r="101" stroke="#193443" stroke-width="14"/>
+      <circle r="92" stroke="#f4ddaf" stroke-width="5"/>
+      <path stroke="#587476" stroke-width="2" d="M0-91V91M-91 0H91M-64-64 64 64M-64 64 64-64M-35-84 35 84M35-84-35 84M-84-35 84 35M84-35-84 35"/>
+      <circle r="10" fill="#21394a"/>
+    </g>
+    <g id="bike">
+      <use xlink:href="#wheel" x="125" y="275"/><use xlink:href="#wheel" x="443" y="275"/>
+      <path fill="none" stroke="#21394a" stroke-width="12" stroke-linejoin="round" d="M125 275l94-140 56 155-150-15 94-140 170-8-114 163m114-163 54 148m-54-148-21-60 47-9M219 135l-14-39"/>
+      <path fill="none" stroke="currentColor" stroke-width="9" stroke-linejoin="round" d="M125 275l94-140 56 155-150-15 94-140 170-8-114 163m114-163 54 148"/>
+      <path fill="none" stroke="#294654" stroke-width="4" d="M369 67q95 17 29 83M121 275L75 154h110l-60 121m-82-121h161m-80 112 154-4a27 27 0 1 1-2 54l-154-30z"/>
+      <path fill="#263b48" d="M180 82q38-3 82 13l-4 9-63 1-21-10z"/>
+      <path fill="#bf603d" d="M174 80q33-5 86 10l2 8-87-4zM396 52l42-6 3 13-42 6z"/>
+      <circle cx="275" cy="289" r="24" fill="#f8e7bf" stroke="#344653" stroke-width="6"/>
+      <path fill="none" stroke="#233e4a" stroke-width="8" d="M260 252l15 37 15 37m-17 0h35m-65-74h34"/>
+      <path fill="#b56233" d="M423 83l92-5-15 64-67 3z"/>
+      <path fill="#eba54e" d="M414 78l105-5 1 15-104 6zm18 27 79-5-1 8-76 5zm4 20 71-5-2 8-67 5z"/>
+      <path fill="#ffc86f" d="M437 93l8-1 8 51h-8zm21-2h8l4 51h-8zm25-1 8-1-2 53h-8z"/>
+    </g>
+    <pattern id="rail" width="190" height="133" patternUnits="userSpaceOnUse">
+      <path fill="#235264" d="M0 0h14v133H0zm93 0h5v133h-5z"/>
+    </pattern>
+  </defs>
+  <path fill="#ffb077" d="M0 0h1200v800H0z"/>
+  <circle cx="739" cy="170" r="133" fill="#fff2b0"/>
+  <path fill="#ffd59b" d="M0 37h153l65 17 98 10 71 16H0zm0 61h481l-65 10H0zm586 4 184-7 82-14 207-10 141-26v58z"/>
+  <path fill="#b97465" d="M0 185l113-43 132 35 76-13 89 35 108-12 147 63-665 31zm1200-68-144 11-30 22-67 10-133 89h374z"/>
+  <path fill="#5e7180" d="M0 172l147 41h127l95 20 128 10v47H0zm1200-10-87 23-116 12-91 46H793v47h407z"/>
+  <path fill="#f8eac4" d="M125 232l9-113h40l8 113z"/>
+  <path fill="#cc4836" d="M128 193l2-28h47l2 28zm-5-73h62v12h-62zm1-22 30-22 28 22z"/>
+  <path fill="#213f51" d="M134 98h41v23h-41zm-5 113h55v21h-55z"/>
+  <path fill="#ffda85" d="M141 102h26v13h-26z"/>
+  <path fill="#318d99" d="M0 245h1200v295H0z"/>
+  <path fill="#70b6b3" d="M0 248h1200v8H0zm21 39 265-6-104 10zm290 29 314-4-41 9zm559-32 298-5-95 7zM0 366l225-12 88 10zm395 15 466-5-50 10zm-324 45 145-3-51 10z"/>
+  <path fill="#ffe198" d="M602 245h267l-90 11H658zm34 18h219l-48 9H671zm-31 18h177l-80 8zm73 19h161l-21 10H652zm41 25h139l-164 8zm-89 18h141l-41 9H607zm123 23h143l-30 8H730z"/>
+  <use xlink:href="#sail" transform="translate(371 299) scale(1.15)"/><use xlink:href="#sail" transform="translate(887 273) scale(.58)"/>
+  <path fill="#304758" d="M490 67q21-6 33 10 3-11 27-22-20 20-25 31zm61 45q17-5 29 6 7-10 27-12l-27 20zM973 44q16-5 25 7 8-13 21-16l-21 25z"/>
+  <path fill="#b7a685" d="M0 499h1200v301H0z"/>
+  <path fill="#f6cf98" d="M0 501h1200v95H0zm0 104h1200v61H0zm0 71h1200v82H0z"/>
+  <path fill="url(#rail)" d="M0 377h1200v140H0z"/>
+  <path fill="#253f50" d="M0 367h1200v16H0zm0 64h1200v7H0zm0 79h1200v11H0z"/>
+  <path fill="#fff2cb" d="M0 366h1200v5H0z"/>
+  <path fill="#936758" opacity=".5" d="M0 522h1200v10H0zm0 67h1200v7H0zM0 510h14l254 290h-45zm190 0h14l254 290h-45zm190 0h14l254 290h-45zm190 0h14l254 290h-45zm190 0h14l254 290h-45zm190 0h14l254 290h-45z"/>
+  <ellipse cx="883" cy="634" rx="263" ry="20" fill="#735a56" opacity=".6"/>
+  <ellipse cx="431" cy="702" rx="349" ry="29" fill="#735a56" opacity=".69"/>
+  <use xlink:href="#bike" color="#eb603f" transform="translate(1134 349) scale(-.75 .75)"/>
+  <use xlink:href="#bike" color="#1e91b2" transform="translate(68 281) scale(1.08)"/>
+  <path fill="#f4d186" d="M119 455l110-6 16 70-15 35-108 3z"/>
+  <path fill="#c98042" d="M119 455l110-6 6 22-116 11z"/>
+  <path fill="#8e4d30" d="M143 455l12-1 6 52-13 1zm54-3h12l6 52-13 1z"/>
+</svg>
