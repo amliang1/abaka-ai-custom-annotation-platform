@@ -143,7 +143,7 @@
 .im-editor[data-pdf="true"] .im-tag {
   top: 50%; bottom: auto; left: auto; right: calc(100% + 4px);
   transform: translateY(-50%); justify-content: center;
-  width: 17px; height: 17px; border-radius: 4px; padding: 0; font-size: 11px;
+  min-width: 17px; height: 17px; border-radius: 4px; padding: 0 4px; font-size: 11px;
 }
 .im-editor[data-pdf="true"] .im-tag span:first-child { padding: 0; margin: 0; border: 0; }
 .im-editor[data-pdf="true"] .im-tag span:last-child { display: none; }
@@ -175,7 +175,7 @@
   font-size: 12px;
 }
 
-.im-hints > span { gap: 6px; flex-wrap: wrap; justify-content: center; }
+.im-hints > span { gap: 6px; flex-wrap: wrap; justify-content: center; overflow-wrap: anywhere; }
 .im-notice { position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; gap: 10px; color: var(--muted); }
 .im-notice button { color: var(--primary); font-weight: 600; }
 
@@ -191,11 +191,32 @@
 
 .im-section { padding: 18px 14px; }
 .im-section + .im-section { border-top: 1px solid var(--line); }
+@media (min-width: 760px) {
+  .im-inspector { display: flex; flex-direction: column; }
+  .im-palette { flex: none; max-height: 46%; overflow: auto; scrollbar-width: thin; }
+  .im-regions { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+}
 .im-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 6px 12px; }
 .im-heading h3 { font-size: 14px; line-height: 20px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
 .im-heading span, .im-help, .im-number { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .im-heading span { white-space: nowrap; }
 .im-help { line-height: 1.5; margin: 8px 6px; overflow-wrap: anywhere; }
+.im-heading .im-add-problem { display: inline-flex; align-items: center; gap: 3px; font-weight: 550; white-space: nowrap; color: var(--primary); font-size: 12px; }
+.im-add-problem:hover { text-decoration: underline; }
+.im-problem { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 8px; padding: 3px; }
+.im-problem[data-active="true"] { border-color: #b6c8fb; padding-bottom: 6px; }
+.im-problem-head, .im-problem-head label, .im-problem-head button { display: flex; align-items: center; gap: 5px; }
+.im-problem-head { padding: 0 6px; font-size: 13px; font-weight: 600; min-height: 34px; }
+.im-problem-head > :first-child { flex: 1; min-width: 0; min-height: 34px; overflow-wrap: anywhere; }
+.im-problem-head > span { font-size: 12px; font-weight: 500; color: var(--muted); }
+.im-problem-head button:first-child:hover, .im-problem[data-active="true"] .im-problem-head { color: var(--primary); }
+.im-problem-head input { min-width: 0; width: 54px; padding: 2px 4px; border: 1px solid #cfd5de; border-radius: 5px; background: white; }
+.im-problem-head .im-remove-problem { justify-content: center; color: var(--muted); width: 24px; height: 28px; }
+.im-problem-head .im-remove-problem:hover { background: #fff0f0; color: #b42835; }
+.im-edit-region { display: flex; gap: 6px; margin: 5px 6px 9px; flex-wrap: wrap; }
+.im-edit-region label { flex: 1 1 85px; min-width: 0; color: var(--muted); font-size: 12px; }
+.im-edit-region label + label { flex: 0 1 56px; }
+.im-edit-region select { width: 100%; padding: 4px; display: block; margin-top: 3px; font-size: 12px; color: var(--ink); }
 
 .im-section .im-class, .im-row, .im-row button {
   display: flex;

@@ -8,6 +8,8 @@ import { Admin } from './Admin.tsx'
 import { Workbench } from './Workbench.tsx'
 import './styles.css'
 
+const appName = document.title
+
 interface Session {
   user: User
   users: User[]
@@ -56,7 +58,7 @@ function App() {
       setView(previous => previous + 1)
       sessionStorage.setItem('user', user.id)
       sessionStorage.setItem('project', selected.id)
-      document.title = `${selected.name} · Relay`
+      document.title = `${appName} · ${selected.name}`
     } catch (error) {
       setNotice({ text: messageOf(error), error: true })
     } finally {
@@ -86,7 +88,7 @@ function App() {
 
   if (!session) return (
     <div className="boot" role="status">
-      <img src="/relay.svg" width="36" alt="Relay" />
+      <img src="/mark.svg" width="36" alt={appName} />
       {notice ? <><p>{notice.text}</p><button className="btn primary" onClick={() => navigate(null, null)}>Reload workspace</button></> : 'Loading workspace…'}
     </div>
   )
@@ -96,7 +98,7 @@ function App() {
     <div className="app" aria-busy={busy}>
       <Header {...session} navigate={navigate} />
       {workspace.role === 'admin'
-        ? <Admin key={view} workspace={workspace} write={write} busy={busy} />
+        ? <Admin key={view} userId={session.user.id} workspace={workspace} write={write} busy={busy} />
         : <Workbench key={view} workspace={workspace} users={users} write={write} busy={busy} dirty={dirty} setDirty={setDirty} />}
       {notice && (
         <div className={`notice ${notice.error ? 'error' : ''}`} role={notice.error ? 'alert' : 'status'}>

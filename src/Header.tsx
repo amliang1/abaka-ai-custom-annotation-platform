@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { BookOpen, Check, ChevronDown, ChevronsUpDown, Code2, RefreshCw } from 'lucide-react'
+import { BookOpen, Check, ChevronDown, ChevronsUpDown, Code2, Copy, Database, Download, Plus, RefreshCw, Upload } from 'lucide-react'
 import type { ProjectDefinition, ProjectSummary, User, Workspace } from '../shared/types.ts'
+import { ProjectBuilder, type BuilderStart } from './builder/ProjectBuilder.tsx'
+import { DatasetLibrary } from './DatasetLibrary.tsx'
+import { ExportProject } from './ExportProject.tsx'
 import { Avatar, Checklist, Dialog, ModalityIcon } from './ui.tsx'
 
 interface HeaderProps {
@@ -50,7 +53,7 @@ function Brief({ project, onClose }: { project: ProjectDefinition; onClose: () =
         <Checklist checks={project.review.checks} />
         <details>
           <summary><Code2 size={16} /> Project definition <ChevronDown size={15} /></summary>
-          <p>Loaded from <code>projects/{project.id}.json</code>. Seed items are omitted.</p>
+          <p>Settings are locked after creation. An admin can duplicate this project to change them without affecting existing work.</p>
           <pre>{JSON.stringify(project, null, 2)}</pre>
         </details>
       </div>
@@ -60,10 +63,27 @@ function Brief({ project, onClose }: { project: ProjectDefinition; onClose: () =
 
 export function Header({ user, users, workspace, projects, navigate }: HeaderProps) {
   const [brief, setBrief] = useState(false)
+  const [action, setAction] = useState<BuilderStart | 'export' | 'library'>()
   const { project, role } = workspace
+
+  function duplicate() {
+    let number = 1
+    let id = `${project.id}-copy`
+    while (projects.some(candidate => candidate.id === id)) id = `${project.id}-copy-${++number}`
+    const name = `${project.name} (copy${number === 1 ? '' : ` ${number}`})`
+    setAction({
+      file: { ...structuredClone(project), id, name },
+      sources: workspace.tasks.map(({ title, source }) => ({ title, source })),
+      pin: workspace.datasets?.length === 1 && workspace.datasets[0].canReuse ? workspace.datasets[0] : undefined,
+    })
+  }
+
   return (
     <header className="masthead">
-      <div className="brand"><img src="/relay.svg" width="30" height="30" alt="" /><span>Relay</span></div>
+      <div className="brand">
+        <img src="/mark.svg" width="30" height="30" alt="" />
+        <span>Abaka AI <small>Custom Annotation Platform</small></span>
+      </div>
       <div className="project-picker">
         <Picker label="Switch project" trigger={<><ModalityIcon modality={project.modality} /><span>{project.name}</span><ChevronsUpDown size={15} /></>}>
           {projects.map(option => (
@@ -73,9 +93,18 @@ export function Header({ user, users, workspace, projects, navigate }: HeaderPro
               {option.id === project.id && <Check size={16} />}
             </button>
           ))}
+          {role === 'admin' && <div className="project-actions">
+            <button onClick={() => setAction('new')}><Plus size={17} />New project</button>
+            <button onClick={duplicate}><Copy size={16} />Duplicate project</button>
+            <button onClick={() => setAction('import')}><Upload size={16} />Import project</button>
+            <button onClick={() => setAction('export')}><Download size={16} />Export project</button>
+          </div>}
         </Picker>
       </div>
       <div className="head-tools">
+        {role === 'admin' && <button className="btn quiet" aria-label="Dataset library" title="Dataset library" onClick={() => setAction('library')}>
+          <Database size={16} /><span>Dataset library</span>
+        </button>}
         <button className="btn quiet brief-btn" aria-label="Project brief" title="Project brief" onClick={() => setBrief(true)}>
           <BookOpen size={16} /><span>Project brief</span>
         </button>
@@ -94,6 +123,10 @@ export function Header({ user, users, workspace, projects, navigate }: HeaderPro
         </Picker>
       </div>
       {brief && <Brief project={project} onClose={() => setBrief(false)} />}
+      {action === 'export' && <ExportProject userId={user.id} project={project} close={() => setAction(undefined)} />}
+      {action === 'library' && <DatasetLibrary userId={user.id} close={() => setAction(undefined)} start={dataset => setAction({ dataset })} />}
+      {action && action !== 'export' && action !== 'library' && <ProjectBuilder userId={user.id} users={users} start={action}
+        close={() => setAction(undefined)} open={id => navigate(user.id, id)} />}
     </header>
   )
 }

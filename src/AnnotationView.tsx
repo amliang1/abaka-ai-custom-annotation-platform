@@ -1,6 +1,6 @@
 import { FileText } from 'lucide-react'
-import { pdfPage } from '../shared/pdf.ts'
-import type { Annotation, Box, FormField, ProjectDefinition, Task, Turn } from '../shared/types.ts'
+import { groupsByProblem, pdfPage } from '../shared/pdf.ts'
+import type { Annotation, Box, FormField, Problem, ProjectDefinition, Task, Turn } from '../shared/types.ts'
 import { AudioEditor } from './editors/AudioEditor.tsx'
 import { ImageEditor } from './editors/ImageEditor.tsx'
 
@@ -12,7 +12,7 @@ interface ViewProps {
   readOnly: boolean
 }
 
-function FormControl({ field, value, onChange, readOnly }: {
+export function FormControl({ field, value, onChange, readOnly }: {
   field: FormField
   value: Annotation[string] | undefined
   onChange: (value: string | number) => void
@@ -30,6 +30,17 @@ function FormControl({ field, value, onChange, readOnly }: {
       </label>
     )
   }
+  if (field.type === 'rating' && field.max > 100) {
+    return (
+      <label className="form-control">
+        <strong>{field.label}</strong>
+        {field.help && <span>{field.help}</span>}
+        <input type="number" min={1} max={field.max} value={typeof value === 'number' ? value : ''} readOnly={readOnly}
+          onChange={event => onChange(event.target.value === '' ? '' : event.target.valueAsNumber)} />
+        <span className="anchors"><small>1: {field.low}</small><small>{field.max}: {field.high}</small></span>
+      </label>
+    )
+  }
   const options = field.type === 'rating'
     ? Array.from({ length: field.max }, (_, index) => index + 1)
     : field.options
@@ -38,8 +49,8 @@ function FormControl({ field, value, onChange, readOnly }: {
       <legend>{field.label}</legend>
       {field.help && <span>{field.help}</span>}
       <div className="choices">
-        {options.map(option => (
-          <label key={option}>
+        {options.map((option, index) => (
+          <label key={index}>
             <input type="radio" name={field.id} value={option} checked={value === option} onChange={() => onChange(option)} />
             {option}
           </label>
@@ -83,7 +94,8 @@ export function AnnotationView({ project, task, annotation, onChange, readOnly }
     <div className={fields.length ? 'media-work with-fields' : 'media-work'}>
       <div className="media-area">
         {media.type === 'boxes'
-          ? <ImageEditor {...mediaProps} page={pdfPage(project.pdf, task.source)} field={media} value={(annotation[media.id] ?? []) as Box[]}
+          ? <ImageEditor {...mediaProps} page={pdfPage(project.pdf, task.source)} field={media} grouped={groupsByProblem(project)}
+              value={annotation[media.id] as Box[] | Problem[]}
               onChange={value => update(media.id, value)} />
           : <AudioEditor {...mediaProps} field={media} value={(annotation[media.id] ?? []) as Turn[]}
               onChange={value => update(media.id, value)} />}

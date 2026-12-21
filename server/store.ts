@@ -3,7 +3,10 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite'
 import type { Annotation, Decision, Item, ProjectDefinition, ProjectFile, Role, SeedItem, Task } from '../shared/types.ts'
+import { datasetStore, type Sources } from './datasets.ts'
+import type { readImport, readPublication, Upload } from './imports.ts'
 import { check } from './errors.ts'
+import { loadSeeds } from './projects.ts'
 
 export function assign(task: Task, workerId: string) {
   check(task.status === 'unassigned', 409, 'Only unassigned tasks can be assigned.')
@@ -11,10 +14,20 @@ export function assign(task: Task, workerId: string) {
   task.status = 'assigned'
 }
 
-export function submit(task: Task, userId: string, annotation: Annotation) {
+function checkEditable(task: Task, userId: string) {
   check(task.workerId === userId, 403, 'This task is not assigned to you.')
-  check(task.status === 'assigned' || task.status === 'rework', 409, 'This task is not open for submission.')
+  check(task.status === 'assigned' || task.status === 'rework', 409, 'This task is not open for editing.')
+}
+
+export function saveDraft(task: Task, userId: string, annotation: Annotation) {
+  checkEditable(task, userId)
+  task.draft = { annotation, savedAt: new Date().toISOString() }
+}
+
+export function submit(task: Task, userId: string, annotation: Annotation) {
+  checkEditable(task, userId)
   task.attempts.push({ annotation, submittedAt: new Date().toISOString(), review: null })
+  delete task.draft
   task.status = 'submitted'
 }
 
@@ -26,16 +39,29 @@ export function review(task: Task, reviewerId: string, decision: Decision, comme
 }
 
 function decode(row: Record<string, SQLOutputValue>): Task {
-  const { attempts, ...task } = row as Omit<Task, 'attempts'> & { attempts: string }
-  return { ...task, attempts: JSON.parse(attempts) }
+  const { attempts, draft, ...task } = row as Omit<Task, 'attempts' | 'draft'> & { attempts: string; draft?: string | null }
+  return { ...task, attempts: JSON.parse(attempts), draft: draft ? JSON.parse(draft) : undefined }
 }
 
-export function openStore(files: Map<string, ProjectFile>) {
+function decodeProject(row: Record<string, SQLOutputValue>): ProjectDefinition {
+  return JSON.parse(row.definition as string)
+}
+
+export function openStore() {
   const path = process.env.DB_PATH ?? 'data/relay.sqlite'
   mkdirSync(dirname(path), { recursive: true })
   const db = new DatabaseSync(path)
   db.exec(`
-    CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY) STRICT;
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      definition TEXT NOT NULL CHECK (json_valid(definition) AND json_extract(definition, '$.id') = id)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS uploads (
+      path TEXT PRIMARY KEY,
+      mime TEXT NOT NULL,
+      bytes BLOB NOT NULL,
+      pages INTEGER
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS tasks (
       id TEXT PRIMARY KEY,
       projectId TEXT NOT NULL REFERENCES projects(id),
@@ -49,11 +75,12 @@ export function openStore(files: Map<string, ProjectFile>) {
     ) STRICT;
   `)
 
-  function write(operation: () => void) {
+  function write<Result>(operation: () => Result) {
     db.exec('BEGIN IMMEDIATE')
     try {
-      operation()
+      const result = operation()
       db.exec('COMMIT')
+      return result
     } catch (error) {
       db.exec('ROLLBACK')
       throw error
@@ -76,39 +103,124 @@ export function openStore(files: Map<string, ProjectFile>) {
       }
       insertTask.run(task.id, projectId, task.number, title, source, task.workerId, task.status, JSON.stringify(task.attempts))
     }
+    return number - items.length + 1
   }
 
-  const projects = new Map<string, ProjectDefinition>()
-  write(() => {
-    for (const { items, ...project } of files.values()) {
-      projects.set(project.id, project)
-      const created = db.prepare('INSERT INTO projects (id) VALUES (?) ON CONFLICT DO NOTHING').run(project.id)
-      if (created.changes) {
-        const reviewer = Object.keys(project.members).find(id => project.members[id] === 'reviewer')
-        insert(project.id, items, reviewer)
+  function createProject({ items, ...project }: ProjectFile) {
+    const created = db.prepare('INSERT INTO projects (id, definition) VALUES (?, ?) ON CONFLICT(id) DO NOTHING')
+      .run(project.id, JSON.stringify(project))
+    check(created.changes, 409, 'This project ID already exists. Choose a new ID to create a separate project.')
+    const reviewer = Object.keys(project.members).find(id => project.members[id] === 'reviewer')
+    return insert(project.id, items, reviewer)
+  }
+
+  function saveUploads(file: Sources, uploads: Upload[]) {
+    if (file.modality === 'text') return
+    const paths = new Set(file.pdf ? [file.pdf.file] : file.items.map(item => item.source))
+    const save = db.prepare('INSERT INTO uploads (path, mime, bytes, pages) VALUES (?, ?, ?, ?) ON CONFLICT(path) DO NOTHING')
+    for (const upload of uploads) {
+      check(paths.has(upload.path), 422, 'An uploaded file is not referenced by this import.')
+      save.run(upload.path, upload.mime, upload.bytes, upload.pages ?? null)
+    }
+    const lookup = db.prepare('SELECT mime, pages FROM uploads WHERE path = ?')
+    for (const path of paths) {
+      if (!path.startsWith('/uploads/')) continue
+      const media = lookup.get(path)
+      check(media, 422, 'This dataset references missing media. Upload the original files to this database first.')
+      if (file.pdf) {
+        check(media.mime === 'application/pdf' && file.pdf.pages.every(page => page <= Number(media.pages)), 422, 'Page outside the uploaded PDF.')
+      } else {
+        check(String(media.mime).startsWith(`${file.modality}/`), 422, `Expected ${file.modality} media.`)
       }
     }
+  }
+
+  function sources(projectId: string) {
+    return db.prepare('SELECT title, source FROM tasks WHERE projectId = ? ORDER BY number').all(projectId) as unknown as Item[]
+  }
+
+  const datasets = write(() => {
+    if (!db.prepare('PRAGMA table_info(tasks)').all().some(column => column.name === 'draft')) {
+      db.exec('ALTER TABLE tasks ADD COLUMN draft TEXT CHECK (draft IS NULL OR json_valid(draft))')
+    }
+    const columns = db.prepare('PRAGMA table_info(projects)').all()
+    if (!columns.some(column => column.name === 'definition')) {
+      const seeds = loadSeeds()
+      db.exec('ALTER TABLE projects ADD COLUMN definition TEXT CHECK (definition IS NULL OR json_valid(definition))')
+      const backfill = db.prepare('UPDATE projects SET definition = ? WHERE id = ?')
+      for (const row of db.prepare('SELECT id FROM projects').all()) {
+        const file = seeds.get(String(row.id))
+        if (!file) throw new Error(`Restore the v1 definition for ${row.id} in projects/ before migrating.`)
+        const { items, ...project } = file
+        backfill.run(JSON.stringify(project), project.id)
+      }
+    }
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS immutable_project_definition
+      BEFORE UPDATE OF id, definition ON projects
+      WHEN NEW.id IS NOT OLD.id OR NEW.definition IS NOT OLD.definition
+      BEGIN
+        SELECT RAISE(ABORT, 'Project definitions are immutable. Duplicate the project instead.');
+      END;
+    `)
+    if (!db.prepare('SELECT 1 FROM projects LIMIT 1').get()) {
+      for (const project of loadSeeds().values()) createProject(project)
+    }
+    const library = datasetStore(db)
+    const unlinked = db.prepare(`SELECT definition FROM projects
+      WHERE EXISTS (SELECT 1 FROM tasks WHERE projectId = projects.id)
+      AND NOT EXISTS (SELECT 1 FROM dataset_pins WHERE projectId = projects.id)`).all()
+    for (const project of unlinked.map(decodeProject)) library.pin(project, 1, sources(project.id))
+    return library
   })
 
-  const select = 'SELECT id, number, title, source, workerId, status, attempts FROM tasks WHERE projectId = ?'
+  const select = (includeDraft: boolean) => `SELECT id, number, title, source, workerId, status, attempts${includeDraft ? ', draft' : ''} FROM tasks WHERE projectId = ?`
   return {
-    projects,
+    projects() {
+      return db.prepare('SELECT definition FROM projects ORDER BY rowid').all().map(decodeProject)
+    },
+    project(projectId: string) {
+      const row = db.prepare('SELECT definition FROM projects WHERE id = ?').get(projectId)
+      return row && decodeProject(row)
+    },
+    listDatasets: datasets.list,
+    dataset: datasets.get,
+    pins: datasets.pins,
+    publishDataset(userId: string, input: Awaited<ReturnType<typeof readPublication>>) {
+      return write(() => {
+        saveUploads(input.file, input.uploads)
+        return input.base ? datasets.publish(userId, input.base, input.file) : datasets.create(input.name, [userId], input.file)
+      })
+    },
+    importSources(userId: string, input: Awaited<ReturnType<typeof readImport>>, action: 'create' | 'append') {
+      write(() => {
+        const { file, uploads, library, name } = input
+        if (library) file.items = datasets.select(userId, library, file)
+        saveUploads(file, uploads)
+        const firstTask = action === 'create' ? createProject(file) : insert(file.id, file.items)
+        datasets.pin(file, firstTask, file.items, library, name)
+      })
+    },
+    mediaInfo(path: string) {
+      return db.prepare('SELECT mime, length(bytes) AS size FROM uploads WHERE path = ?').get(path)
+    },
+    mediaBytes(path: string, start: number, length: number) {
+      return db.prepare('SELECT substr(bytes, ?, ?) AS chunk FROM uploads WHERE path = ?').get(start + 1, length, path)!.chunk as Uint8Array
+    },
+    sources,
     tasks(projectId: string, role: Role, userId: string): Task[] {
       const scope = { admin: '', worker: ' AND workerId = ?', reviewer: " AND status = 'submitted'" }[role]
       const params = role === 'worker' ? [projectId, userId] : [projectId]
-      return db.prepare(`${select}${scope} ORDER BY number`).all(...params).map(decode)
-    },
-    importItems(projectId: string, items: Item[]) {
-      write(() => insert(projectId, items))
+      return db.prepare(`${select(role === 'worker')}${scope} ORDER BY number`).all(...params).map(decode)
     },
     update(projectId: string, taskId: string, change: (task: Task) => void) {
       write(() => {
-        const row = db.prepare(`${select} AND id = ?`).get(projectId, taskId)
+        const row = db.prepare(`${select(true)} AND id = ?`).get(projectId, taskId)
         check(row, 404, 'Task not found in this project.')
         const task = decode(row)
         change(task)
-        db.prepare('UPDATE tasks SET workerId = ?, status = ?, attempts = ? WHERE projectId = ? AND id = ?')
-          .run(task.workerId, task.status, JSON.stringify(task.attempts), projectId, taskId)
+        db.prepare('UPDATE tasks SET workerId = ?, status = ?, attempts = ?, draft = ? WHERE projectId = ? AND id = ?')
+          .run(task.workerId, task.status, JSON.stringify(task.attempts), task.draft ? JSON.stringify(task.draft) : null, projectId, taskId)
       })
     },
   }

@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { check } from './errors.ts'
+import type { openStore } from './store.ts'
 
 const root = resolve('dist') + sep
 const types: Record<string, string> = {
@@ -24,7 +25,21 @@ export async function serveStatic(request: IncomingMessage, response: ServerResp
   const info = await stat(file).catch(() => null)
   check(info && info.isFile(), 404, 'File not found.')
 
-  const { size } = info
+  const { start, end } = sendHeaders(request, response, info.size, types[extname(file).toLowerCase()] ?? 'application/octet-stream')
+  if (request.method === 'HEAD' || !info.size) return response.end()
+  await pipeline(createReadStream(file, { start, end }), response)
+}
+
+export function serveUpload(request: IncomingMessage, response: ServerResponse, path: string, store: ReturnType<typeof openStore>) {
+  check(request.method === 'GET' || request.method === 'HEAD', 405, 'Expected GET or HEAD.')
+  const media = store.mediaInfo(path)
+  check(media, 404, 'Uploaded file not found.')
+  const { start, end } = sendHeaders(request, response, Number(media.size), String(media.mime))
+  if (request.method === 'HEAD') return response.end()
+  response.end(store.mediaBytes(path, start, end - start + 1))
+}
+
+function sendHeaders(request: IncomingMessage, response: ServerResponse, size: number, type: string) {
   const range = request.headers.range
   let start = 0
   let end = size - 1
@@ -43,10 +58,9 @@ export async function serveStatic(request: IncomingMessage, response: ServerResp
     response.setHeader('Content-Range', `bytes ${start}-${end}/${size}`)
   }
   response.writeHead(range ? 206 : 200, {
-    'Content-Type': types[extname(file).toLowerCase()] ?? 'application/octet-stream',
+    'Content-Type': type,
     'Content-Length': end - start + 1,
     'X-Content-Type-Options': 'nosniff',
   })
-  if (request.method === 'HEAD' || !size) return response.end()
-  await pipeline(createReadStream(file, { start, end }), response)
+  return { start, end }
 }

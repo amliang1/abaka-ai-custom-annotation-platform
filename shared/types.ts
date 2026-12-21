@@ -37,6 +37,11 @@ export interface Box {
   label: string
 }
 
+export interface Problem {
+  number: number
+  boxes: Box[]
+}
+
 export interface Turn {
   start: number
   end: number
@@ -44,7 +49,7 @@ export interface Turn {
   text: string
 }
 
-export type Annotation = Record<string, string | number | Box[] | Turn[]>
+export type Annotation = Record<string, string | number | Box[] | Problem[] | Turn[]>
 
 export interface ProjectSummary {
   id: string
@@ -57,7 +62,7 @@ export interface ProjectDefinition {
   id: string
   name: string
   modality: Modality
-  pdf?: { file: string; pages: number[] }
+  pdf?: { file: string; pages: number[]; groupByProblem?: boolean }
   instructions: string
   fields: Field[]
   review: { checks: string[] }
@@ -67,6 +72,34 @@ export interface ProjectDefinition {
 export interface Item {
   title: string
   source: string
+}
+
+export type SourceConfig = Pick<ProjectDefinition, 'modality' | 'pdf'>
+
+export interface DatasetRef {
+  datasetId: string
+  version: number
+}
+
+export interface DatasetSelection extends DatasetRef {
+  indices?: number[]
+}
+
+export interface DatasetSummary extends DatasetRef, SourceConfig {
+  name: string
+  count: number
+  createdAt: string
+}
+
+export interface DatasetVersion extends DatasetSummary {
+  items: Item[]
+}
+
+export interface DatasetPin extends DatasetSelection {
+  name: string
+  firstTask: number
+  count: number
+  canReuse: boolean
 }
 
 export interface SeedItem extends Item {
@@ -91,6 +124,7 @@ export interface Task extends Item {
   workerId: string | null
   status: Status
   attempts: Attempt[]
+  draft?: { annotation: Annotation; savedAt: string }
 }
 
 export interface Workspace {
@@ -98,6 +132,7 @@ export interface Workspace {
   role: Role
   workers: User[]
   tasks: Task[]
+  datasets?: DatasetPin[]
 }
 
 export interface EditorProps<Control, Value> {

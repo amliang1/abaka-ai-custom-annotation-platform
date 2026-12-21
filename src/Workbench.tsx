@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react'
-import { ArrowRight, Check, ChevronLeft, ChevronRight, CircleCheck, History, Inbox, LockKeyhole, MessageSquare, RotateCcw, Send } from 'lucide-react'
-import type { Annotation, Decision, ProjectDefinition, Task, User, Workspace } from '../shared/types.ts'
-import { pdfPage } from '../shared/pdf.ts'
-import { validateAnnotation } from '../server/validation.ts'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, Check, ChevronLeft, ChevronRight, CircleCheck, History, Inbox, LockKeyhole, MessageSquare, RotateCcw, Save, Send } from 'lucide-react'
+import type { Annotation, Box, Decision, Problem, ProjectDefinition, Task, User, Workspace } from '../shared/types.ts'
+import { groupsByProblem, pdfPage, problemGroups } from '../shared/pdf.ts'
+import { validateAnnotation } from '../shared/validation.ts'
 import { messageOf, type Write } from './api.ts'
 import { AnnotationView } from './AnnotationView.tsx'
 import { Checklist, Dialog, ModalityIcon, StatusLabel, taskNumber } from './ui.tsx'
@@ -48,43 +48,62 @@ function TaskHistory({ task, users, onClose }: { task: Task; users: User[]; onCl
   )
 }
 
-function TaskPanel({ workspace, task, users, busy, write, setDirty, advance }: WorkProps & {
+function initialAnnotation(project: ProjectDefinition, task: Task) {
+  const initial: Annotation = { ...task.draft?.annotation ?? task.attempts.at(-1)?.annotation }
+  for (const field of project.fields) {
+    if (field.type === 'turns' || field.type === 'boxes') initial[field.id] ??= []
+    if (field.type === 'boxes' && groupsByProblem(project)) {
+      initial[field.id] = problemGroups(task.title, initial[field.id] as Box[] | Problem[])
+    }
+    if (field.type === 'text') initial[field.id] ??= ''
+  }
+  return initial
+}
+
+function TaskPanel({ workspace, task, users, busy, write, dirty, setDirty, advance }: WorkProps & {
   task: Task; advance: () => void
 }) {
   const { role, project } = workspace
   const latest = task.attempts.at(-1)
   const reviewing = role === 'reviewer'
   const editor = useRef<HTMLFormElement>(null)
-  const [annotation, setAnnotation] = useState<Annotation>(() => {
-    if (latest) return latest.annotation
-    const initial: Annotation = {}
-    for (const field of project.fields) {
-      if (field.type === 'turns' || field.type === 'boxes') initial[field.id] = []
-      if (field.type === 'text') initial[field.id] = ''
-    }
-    return initial
-  })
+  const draftButton = useRef<HTMLButtonElement>(null)
+  const [annotation, setAnnotation] = useState(() => initialAnnotation(project, task))
   const [comment, setComment] = useState('')
   const [history, setHistory] = useState(false)
   const [error, setError] = useState('')
   const previousReview = task.status === 'rework' ? latest?.review : task.attempts.at(-2)?.review
   const worker = users.find(user => user.id === task.workerId)
 
-  async function save(decision?: Decision) {
-    if (busy) return
-    if (decision && !comment.trim()) return setError('Add a comment explaining your decision.')
-    if (!decision) {
-      const issue = validateAnnotation(project, annotation)
-      if (issue) return setError(issue)
-      if (!editor.current?.reportValidity()) return
+  useEffect(() => {
+    if (!draftButton.current) return
+    function shortcut(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 's' || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      if (!event.repeat) draftButton.current?.click()
     }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [])
+
+  async function save(action: 'draft' | 'submit' | Decision) {
+    if (busy) return
+    setError('')
     try {
       const prefix = `tasks/${task.id}`
-      if (decision) {
-        await write(`${prefix}/review`, { decision, comment: comment.trim() },
-          decision === 'pass' ? 'Task passed.' : `Returned to ${worker?.name} for rework.`)
-      } else {
+      if (action === 'draft' || action === 'submit') {
+        const issue = validateAnnotation(project, annotation, action)
+        if (issue) return setError(issue)
+        if (action === 'draft') {
+          await write(`${prefix}/draft`, { annotation }, `Draft saved for ${taskNumber(task.number)}.`)
+          return
+        }
+        if (!editor.current?.reportValidity()) return
         await write(`${prefix}/submit`, { annotation }, `Task ${taskNumber(task.number)} submitted for review.`)
+      } else {
+        if (!comment.trim()) return setError('Add a comment explaining your decision.')
+        await write(`${prefix}/review`, { decision: action, comment: comment.trim() },
+          action === 'pass' ? 'Task passed.' : `Returned to ${worker?.name} for rework.`)
       }
       advance()
     } catch (problem) {
@@ -123,8 +142,14 @@ function TaskPanel({ workspace, task, users, busy, write, setDirty, advance }: W
           </>
         ) : editable(task) ? (
           <>
-            <span className="action-hint">{task.status === 'rework' ? `Revision ${task.attempts.length + 1}` : 'New annotation'}</span>
-            <button className="btn primary" disabled={busy} onClick={() => save()}>
+            <span className="action-hint draft-state" aria-live="polite">
+              {dirty ? 'Unsaved changes' : task.draft ? <><CircleCheck size={15} />Draft saved
+                <time dateTime={task.draft.savedAt}>{new Date(task.draft.savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time></>
+                : task.status === 'rework' ? `Revision ${task.attempts.length + 1}` : 'New annotation'}
+            </span>
+            <button ref={draftButton} className="btn save-draft" disabled={busy || !dirty} onClick={() => save('draft')}
+              title="Save draft (⌘S / Ctrl+S)" aria-keyshortcuts="Meta+S Control+S"><Save size={15} />Save draft</button>
+            <button className="btn primary" disabled={busy} onClick={() => save('submit')}>
               {task.status === 'rework' ? 'Resubmit for review' : 'Submit for review'}<Send size={15} />
             </button>
           </>
@@ -143,7 +168,8 @@ function TaskPanel({ workspace, task, users, busy, write, setDirty, advance }: W
 export function Workbench(props: WorkProps) {
   const { workspace: { tasks, role, project }, busy, setDirty, dirty } = props
   const reviewing = role === 'reviewer'
-  const [selected, setSelected] = useState<string>()
+  const [selected, setSelected] = useState(() => tasks.filter(item => item.draft)
+    .sort((first, second) => second.draft!.savedAt.localeCompare(first.draft!.savedAt))[0]?.id)
   const task = tasks.find(item => item.id === selected) ?? tasks.find(editable) ?? tasks[0]
   const index = tasks.indexOf(task)
   function select(id: string) {
@@ -164,13 +190,17 @@ export function Workbench(props: WorkProps) {
           {tasks.map(item => (
             <button key={item.id} className="queue-row" aria-current={item.id === task.id ? 'true' : undefined} onClick={() => select(item.id)}>
               <Thumbnail task={item} project={project} />
-              <span className="queue-caption"><strong>{item.title}</strong><span>{taskNumber(item.number)}<StatusLabel status={item.status} /></span></span>
+              <span className="queue-caption"><strong>{item.title}</strong><span>{taskNumber(item.number)}<StatusLabel status={item.status} />{item.draft && <small>Draft</small>}</span></span>
             </button>
           ))}
         </nav>
         <div className="queue-note">
           <h3>{reviewing ? 'Review criteria' : 'Instructions'}</h3>
-          {reviewing ? <Checklist checks={project.review.checks} /> : <p>{project.instructions}</p>}
+          {reviewing ? <Checklist checks={project.review.checks} />
+            : groupsByProblem(project) && project.pdf?.groupByProblem === undefined ? <>
+              <p>Start with the problem in the title. Use Add problem for each additional problem on the page. Keep its Question, Answer and any supporting figures together.</p>
+              <details><summary>Original instructions</summary><p>{project.instructions}</p></details>
+            </> : <p>{project.instructions}</p>}
         </div>
         {task && <div className="queue-step">
           <span>{index + 1} of {tasks.length} tasks</span>
@@ -181,7 +211,7 @@ export function Workbench(props: WorkProps) {
       {task && <div className="compact-queue">
         <label>{heading}
           <select aria-label="Select task" value={task.id} onChange={event => select(event.target.value)}>
-            {tasks.map(item => <option value={item.id} key={item.id}>{taskNumber(item.number)} {item.title} · {item.status}</option>)}
+            {tasks.map(item => <option value={item.id} key={item.id}>{taskNumber(item.number)} {item.title} · {item.status}{item.draft && ' · Draft'}</option>)}
           </select>
         </label>
         {reviewing && <details><summary>Review criteria</summary><Checklist checks={project.review.checks} /></details>}

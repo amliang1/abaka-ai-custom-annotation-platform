@@ -4,15 +4,16 @@
   "modality": "image",
   "pdf": {
     "file": "/booklets/sat-practice-test-5-digital.pdf",
+    "groupByProblem": true,
     "pages": [34, 35, 36, 37, 38, 39, 40, 41, 44, 45, 46, 47, 48, 49, 50]
   },
-  "instructions": "Box only the numbered question in the task title. Keep the stem separate from the A–D choices. Box any supporting graph, diagram or table with its labels. Exclude the number bar and neighboring questions.",
+  "instructions": "Create one group for each multiple-choice problem on the page. Match the printed number. Box the stem, the A–D choices and any supporting figures separately. Skip free-response problems and number bars.",
   "fields": [
     {
       "id": "boxes",
       "type": "boxes",
       "label": "Regions",
-      "help": "Use one Answer for all choices. If a figure splits the stem, draw a Question box on each side of it.",
+      "help": "Use one Answer per problem. If a figure splits the stem, draw a Question box on each side of it.",
       "classes": ["Question", "Answer", "Chart / graph"],
       "requiredClasses": ["Question", "Answer"],
       "uniqueClasses": ["Answer"],
@@ -21,59 +22,77 @@
   ],
   "review": {
     "checks": [
-      "Question covers all stem text and equations for the named item only.",
-      "Answer includes A–D and their contents, not a guessed solution.",
+      "Each multiple-choice problem has a group with the correct printed number.",
+      "Each group covers the complete stem and equations, with all A–D choices in one Answer box.",
       "Every supporting figure has its own box, including axes, units and captions. No unrelated figures or page furniture."
     ]
   },
   "members": { "maya": "worker", "alex": "admin", "jordan": "reviewer", "sam": "worker" },
   "items": [
     {
-      "title": "Q9 · Math module 2",
+      "title": "Q8–9 · Math module 2",
       "source": "/booklets/sat-practice-test-5-digital.pdf#page=45",
       "seed": {
         "workerId": "maya",
         "annotation": {
           "boxes": [
-            { "label": "Question", "x": 0.5657, "y": 0.4119, "width": 0.3747, "height": 0.0809 },
-            { "label": "Answer", "x": 0.5657, "y": 0.4962, "width": 0.3629, "height": 0.1099 },
-            { "label": "Chart / graph", "x": 0.5919, "y": 0.1679, "width": 0.363, "height": 0.2381 }
+            { "number": 8, "boxes": [
+              { "label": "Question", "x": 0.1122, "y": 0.4991, "width": 0.3439, "height": 0.0557 },
+              { "label": "Answer", "x": 0.1122, "y": 0.5604, "width": 0.1244, "height": 0.0887 }
+            ] },
+            { "number": 9, "boxes": [
+              { "label": "Question", "x": 0.5657, "y": 0.4119, "width": 0.3747, "height": 0.0809 },
+              { "label": "Answer", "x": 0.5657, "y": 0.4962, "width": 0.3629, "height": 0.1099 },
+              { "label": "Chart / graph", "x": 0.5919, "y": 0.1679, "width": 0.363, "height": 0.2381 }
+            ] }
           ]
         },
-        "review": { "decision": "fail", "comment": "Tighten the graph’s right edge to just past the x-axis label. Leave the question and answer boxes as they are." }
+        "review": { "decision": "fail", "comment": "In problem 9, tighten the graph’s right edge to just past the x-axis label. Leave the other regions as they are." }
       }
     },
-    { "title": "Q1 · Math module 1", "source": "/booklets/sat-practice-test-5-digital.pdf#page=34", "seed": { "workerId": "maya" } },
-    { "title": "Q8 · Math module 1", "source": "/booklets/sat-practice-test-5-digital.pdf#page=36", "seed": { "workerId": "maya" } },
+    { "title": "Q1–3 · Math module 1", "source": "/booklets/sat-practice-test-5-digital.pdf#page=34", "seed": { "workerId": "maya" } },
+    { "title": "Q8–11 · Math module 1", "source": "/booklets/sat-practice-test-5-digital.pdf#page=36", "seed": { "workerId": "maya" } },
     {
-      "title": "Q5 · Math module 1",
+      "title": "Q4–5 · Math module 1",
       "source": "/booklets/sat-practice-test-5-digital.pdf#page=35",
       "seed": {
         "workerId": "maya",
         "annotation": {
           "boxes": [
-            { "label": "Question", "x": 0.1123, "y": 0.4693, "width": 0.339, "height": 0.0202 },
-            { "label": "Chart / graph", "x": 0.2377, "y": 0.4936, "width": 0.0965, "height": 0.092 },
-            { "label": "Question", "x": 0.1123, "y": 0.5945, "width": 0.3404, "height": 0.0375 },
-            { "label": "Answer", "x": 0.1123, "y": 0.6357, "width": 0.1994, "height": 0.0831 }
+            { "number": 4, "boxes": [
+              { "label": "Question", "x": 0.1122, "y": 0.168, "width": 0.3403, "height": 0.0745 },
+              { "label": "Answer", "x": 0.1122, "y": 0.2491, "width": 0.0842, "height": 0.0906 }
+            ] },
+            { "number": 5, "boxes": [
+              { "label": "Question", "x": 0.1123, "y": 0.4693, "width": 0.339, "height": 0.0202 },
+              { "label": "Chart / graph", "x": 0.2377, "y": 0.4936, "width": 0.0965, "height": 0.092 },
+              { "label": "Question", "x": 0.1123, "y": 0.5945, "width": 0.3404, "height": 0.0375 },
+              { "label": "Answer", "x": 0.1123, "y": 0.6357, "width": 0.1994, "height": 0.0831 }
+            ] }
           ]
         }
       }
     },
     {
-      "title": "Q12 · Math module 1",
+      "title": "Q12, 15 · Math module 1",
       "source": "/booklets/sat-practice-test-5-digital.pdf#page=37",
       "seed": {
         "workerId": "sam",
         "annotation": {
           "boxes": [
-            { "label": "Question", "x": 0.1119, "y": 0.1666, "width": 0.3596, "height": 0.0964 },
-            { "label": "Answer", "x": 0.1123, "y": 0.2673, "width": 0.1292, "height": 0.0831 }
+            { "number": 12, "boxes": [
+              { "label": "Question", "x": 0.1119, "y": 0.1666, "width": 0.3596, "height": 0.0964 },
+              { "label": "Answer", "x": 0.1123, "y": 0.2673, "width": 0.1292, "height": 0.0831 }
+            ] },
+            { "number": 15, "boxes": [
+              { "label": "Question", "x": 0.5657, "y": 0.4377, "width": 0.372, "height": 0.049 },
+              { "label": "Answer", "x": 0.5657, "y": 0.4934, "width": 0.0854, "height": 0.0821 }
+            ] }
           ]
         },
-        "review": { "decision": "pass", "comment": "All four choices belong to Q12. The stem is complete and there is no figure." }
+        "review": { "decision": "pass", "comment": "Problems 12 and 15 each have a complete stem and all four choices. Neither has a figure." }
       }
     },
-    { "title": "Q11 · Math module 2", "source": "/booklets/sat-practice-test-5-digital.pdf#page=46" }
+    { "title": "Q10–11 · Math module 2", "source": "/booklets/sat-practice-test-5-digital.pdf#page=46" }
   ]
 }

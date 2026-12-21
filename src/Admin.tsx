@@ -1,76 +1,43 @@
 import { useState, type FormEvent } from 'react'
-import { FilePlus2, Plus, Search, Upload } from 'lucide-react'
-import type { Item, ProjectDefinition, Task, Workspace } from '../shared/types.ts'
+import { Database, FilePlus2, Plus, Search } from 'lucide-react'
+import type { ProjectDefinition, Task, Workspace } from '../shared/types.ts'
 import { messageOf, type Write } from './api.ts'
+import { importForm, newBatch, selectedItems } from './imports.ts'
+import { SourceInputs } from './SourceInputs.tsx'
 import { Dialog, ModalityIcon, statuses, StatusLabel, taskNumber } from './ui.tsx'
 
-function ImportItems({ project, example, write, busy, close }: {
-  project: ProjectDefinition; example?: string; write: Write; busy: boolean; close: () => void
+function ImportItems({ userId, project, write, busy, close }: {
+  userId: string; project: ProjectDefinition; write: Write; busy: boolean; close: () => void
 }) {
-  const [batch, setBatch] = useState(false)
-  const [title, setTitle] = useState('')
-  const [source, setSource] = useState('')
-  const [json, setJson] = useState('')
+  const [batch, setBatch] = useState(newBatch)
+  const [reading, setReading] = useState(false)
   const [error, setError] = useState('')
-  const text = project.modality === 'text'
-  const { pdf } = project
-  const mediaExample = pdf ? `${pdf.file}#page=${pdf.pages[0]}` : example ?? `https://example.com/sample.${project.modality === 'audio' ? 'wav' : 'jpg'}`
-  const sample = JSON.stringify([{ title: pdf ? 'Question 1' : 'Item 1', source: text ? 'Your text here' : mediaExample }], null, 2)
+  const items = selectedItems(batch)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (busy || reading || !items.length) return
     try {
-      const items: Item[] = batch ? JSON.parse(json) : [{ title: title.trim(), source: source.trim() }]
-      if (!Array.isArray(items) || !items.length) throw new Error('Provide a nonempty JSON array of items.')
-      await write('items', { items }, `${items.length} ${items.length === 1 ? 'task' : 'tasks'} created. Assign a worker to get started.`)
+      const form = importForm({ ...project, items }, batch)
+      await write('items', form, `${items.length} ${items.length === 1 ? 'task' : 'tasks'} created. Assign a worker to get started.`)
       close()
     } catch (problem) {
-      setError(problem instanceof SyntaxError ? 'Invalid JSON. Check the quotes, commas and brackets.' : messageOf(problem))
+      setError(messageOf(problem))
     }
   }
   return (
     <Dialog title="Add items" onClose={() => { if (!busy) close() }}>
       <form onSubmit={submit}>
-        <div className="dialog-content import-body">
-          <div className="mode-switch">
-            <button type="button" aria-pressed={!batch} onClick={() => { setBatch(false); setError('') }}>Single item</button>
-            <button type="button" aria-pressed={batch} onClick={() => { setBatch(true); setError('') }}>JSON batch</button>
-          </div>
-          <p>Each item creates one unassigned task in <strong>{project.name}</strong>.</p>
-          {batch ? (
-            <>
-              <label className="form-control"><strong>Items</strong>
-                <textarea className="json-input" required rows={8} value={json} placeholder={sample} onChange={event => setJson(event.target.value)} />
-              </label>
-              <label className="file-label"><Upload size={15} />Load JSON file
-                <input type="file" accept=".json,application/json" onChange={async event => {
-                  const file = event.target.files?.[0]
-                  if (!file) return
-                  try { setJson(await file.text()); setError('') } catch { setError('Could not read this file.') }
-                }} />
-              </label>
-            </>
-          ) : (
-            <>
-              <label className="form-control"><strong>Task title</strong>
-                <input required type="text" value={title} onChange={event => setTitle(event.target.value)} placeholder={pdf ? 'Identify the target, e.g. Question 1' : 'Give this item a short name'} />
-              </label>
-              <label className="form-control"><strong>{pdf ? 'PDF page' : text ? 'Source text' : project.modality === 'image' ? 'Image source' : 'Audio source'}</strong>
-                {pdf ? <select aria-label="PDF page" required value={source} onChange={event => setSource(event.target.value)}>
-                  <option disabled value="">Select a page in the original PDF</option>
-                  {pdf.pages.map(page => <option key={page} value={`${pdf.file}#page=${page}`}>PDF page {page}</option>)}
-                </select> : text ? <textarea required rows={6} value={source} onChange={event => setSource(event.target.value)} placeholder="Paste the text to annotate" />
-                  : <input required type="text" value={source} onChange={event => setSource(event.target.value)} placeholder="https://… or /local-file" />}
-              </label>
-            </>
-          )}
-          {pdf ? <p>Use the page index in the <a href={source || pdf.file} target="_blank" rel="noreferrer">original PDF</a>, not the printed page number. Name one target per task.</p>
-            : !text && <p>Use a direct HTTPS media URL or a path served by this app, such as <code>{mediaExample}</code>.</p>}
+        <div className="dialog-content import-body" inert={busy || reading}>
+          <SourceInputs userId={userId} project={project} batch={batch} reading={reading} setReading={setReading} setError={setError}
+            onChange={next => { setBatch(next); setError('') }} />
           {error && <div className="form-error" role="alert">{error}</div>}
         </div>
         <footer className="dialog-actions">
           <button type="button" className="btn" disabled={busy} onClick={close}>Cancel</button>
-          <button type="submit" className="btn primary" disabled={busy}><FilePlus2 size={16} />{batch ? 'Create tasks' : 'Create task'}</button>
+          <button type="submit" className="btn primary" disabled={busy || reading || !items.length}><FilePlus2 size={16} />
+            {busy ? 'Creating…' : items.length ? `Create ${items.length} ${items.length === 1 ? 'task' : 'tasks'}` : 'Create tasks'}
+          </button>
         </footer>
       </form>
     </Dialog>
@@ -91,8 +58,8 @@ function Metrics({ tasks }: { tasks: Task[] }) {
   )
 }
 
-export function Admin({ workspace: { project, workers, tasks }, write, busy }: {
-  workspace: Workspace; write: Write; busy: boolean
+export function Admin({ userId, workspace: { project, workers, tasks, datasets }, write, busy }: {
+  userId: string; workspace: Workspace; write: Write; busy: boolean
 }) {
   const [adding, setAdding] = useState(false)
   const [query, setQuery] = useState('')
@@ -118,6 +85,13 @@ export function Admin({ workspace: { project, workers, tasks }, write, busy }: {
           <div><p className="eyebrow">{project.name}</p><h1>Task management</h1></div>
           <button className="btn primary" onClick={() => setAdding(true)}><Plus size={17} />Add items</button>
         </header>
+        {!!datasets?.length && <details className="project-datasets">
+          <summary><Database size={14} />{datasets.length === 1 ? `${datasets[0].name} · v${datasets[0].version}` : `${datasets.length} pinned imports`}</summary>
+          {datasets.map(pin => <div key={pin.firstTask}>
+            <span>{pin.name} · v{pin.version}</span>
+            <span>{taskNumber(pin.firstTask)}{pin.count > 1 && ` to ${taskNumber(pin.firstTask + pin.count - 1)}`}</span>
+          </div>)}
+        </details>}
         <Metrics tasks={tasks} />
         <div className="table-tools">
           <label className="search"><Search size={16} /><input type="search" aria-label="Search tasks" placeholder="Search tasks or workers" value={query} onChange={event => setQuery(event.target.value)} /></label>
@@ -147,7 +121,7 @@ export function Admin({ workspace: { project, workers, tasks }, write, busy }: {
           {!visible.length && <div className="empty-table">{tasks.length ? 'No matching tasks. Try another search or filter.' : 'Add items to create the first tasks.'}</div>}
         </div>
       </div>
-      {adding && <ImportItems project={project} example={tasks[0]?.source} busy={busy} write={write} close={() => { setAdding(false); setQuery(''); setStatus('') }} />}
+      {adding && <ImportItems userId={userId} project={project} busy={busy} write={write} close={() => { setAdding(false); setQuery(''); setStatus('') }} />}
     </main>
   )
 }

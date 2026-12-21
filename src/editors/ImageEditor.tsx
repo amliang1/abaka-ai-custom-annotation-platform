@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
-import { Check, ImageOff, Maximize, Minus, MousePointer2, Plus, SquareDashed, Trash2 } from 'lucide-react'
-import type { Box, BoxesField, EditorProps } from '../../shared/types.ts'
+import { Check, ChevronDown, ChevronRight, ImageOff, Maximize, Minus, MousePointer2, Plus, SquareDashed, Trash2 } from 'lucide-react'
+import type { Box, BoxesField, EditorProps, Problem } from '../../shared/types.ts'
 import { PdfPage } from './PdfPage.tsx'
 import './image.css'
 
-type Props = EditorProps<BoxesField, Box[]> & { page?: number }
+type Props = EditorProps<BoxesField, Box[] | Problem[]> & { page?: number; grouped: boolean }
 type Point = { x: number; y: number }
 type Size = { width: number; height: number }
 const corners = ['nw', 'ne', 'se', 'sw'] as const
@@ -58,11 +58,20 @@ export function ImageEditor(props: Props) {
   return <Workbench key={`${props.field.id}:${props.source}:${props.title}`} {...props} />
 }
 
-function Workbench({ field, source, page, title, value, onChange, readOnly }: Props) {
+function Workbench({ field, source, page, title, value: regions, onChange: changeRegions, readOnly, grouped }: Props) {
+  const groups = grouped ? regions as Problem[] : [{ number: 1, boxes: regions as Box[] }]
+  const [activeGroup, setActiveGroup] = useState(0)
+  const problem = groups[activeGroup]
+  const value = problem.boxes
+  const allBoxes = groups.flatMap(group => group.boxes)
+  function onChange(boxes: Box[]) {
+    changeRegions(grouped ? groups.with(activeGroup, { ...problem, boxes }) : boxes)
+  }
   const viewport = useRef<HTMLDivElement>(null)
   const image = useRef<HTMLDivElement>(null)
-  const inspector = useRef<HTMLElement>(null)
+  const inspector = useRef<HTMLDivElement>(null)
   const activeRow = useRef<HTMLDivElement>(null)
+  const activeProblem = useRef<HTMLDivElement>(null)
   const zoomCenter = useRef<Point>({ x: 0.5, y: 0.5 })
   const initialFit = useRef(!!page)
   const [area, setArea] = useState<Size>({ width: 0, height: 0 })
@@ -104,12 +113,12 @@ function Workbench({ field, source, page, title, value, onChange, readOnly }: Pr
 
   useLayoutEffect(() => {
     const panel = inspector.current!
-    const row = activeRow.current?.getBoundingClientRect()
+    const row = (activeRow.current ?? activeProblem.current)?.getBoundingClientRect()
     if (!row || panel.scrollHeight <= panel.clientHeight) return
     const bounds = panel.getBoundingClientRect()
     if (row.bottom > bounds.bottom) panel.scrollTop += row.bottom - bounds.bottom + 8
     if (row.top < bounds.top) panel.scrollTop -= bounds.top - row.top + 8
-  }, [selected])
+  }, [selected, activeGroup])
 
   function changeZoom(next: number) {
     if (!scale || drag) return
@@ -120,16 +129,16 @@ function Workbench({ field, source, page, title, value, onChange, readOnly }: Pr
     setZoom(clamp(next, 0.5, 4))
   }
 
-  function focusPage() {
+  function focusPage(boxes = allBoxes) {
     if (!scale || drag) return
     const fitWidth = (area.width - gutter * 2) / (width / zoom)
     let target = fitWidth
     zoomCenter.current = { x: 0.5, y: 0 }
-    if (value.length) {
-      const left = Math.min(...value.map(box => box.x))
-      const top = Math.min(...value.map(box => box.y))
-      const right = Math.max(...value.map(box => box.x + box.width))
-      const bottom = Math.max(...value.map(box => box.y + box.height))
+    if (boxes.length) {
+      const left = Math.min(...boxes.map(box => box.x))
+      const top = Math.min(...boxes.map(box => box.y))
+      const right = Math.max(...boxes.map(box => box.x + box.width))
+      const bottom = Math.max(...boxes.map(box => box.y + box.height))
       const fitHeight = (area.height - gutter * 2) / (height / zoom)
       target = Math.min(fitWidth / (right - left), fitHeight / (bottom - top))
       zoomCenter.current = { x: (left + right) / 2, y: (top + bottom) / 2 }
@@ -139,20 +148,22 @@ function Workbench({ field, source, page, title, value, onChange, readOnly }: Pr
     else setZoom(next)
   }
 
-  function select(index: number | null, reveal = false) {
+  function select(index: number | null, reveal = false, groupIndex = activeGroup) {
+    setActiveGroup(groupIndex)
     setDrawing(false)
     setSelected(index)
     if (index === null) return
-    const box = value[index]
+    const box = groups[groupIndex].boxes[index]
     setNewLabel(box.label)
     if (reveal && zoom > 1) {
       centerView(viewport.current!, image.current!, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
     }
   }
 
-  function startDrawing() {
+  function startDrawing(name?: string) {
+    if (readOnly || drag) return
     const unused = field.requiredClasses && [...field.requiredClasses, ...field.classes].find(name => !value.some(box => box.label === name))
-    setNewLabel(unused || label)
+    setNewLabel(name ?? unused ?? label)
     setDrawing(true)
     setSelected(null)
     viewport.current?.focus({ preventScroll: true })
@@ -181,11 +192,41 @@ function Workbench({ field, source, page, title, value, onChange, readOnly }: Pr
     viewport.current?.focus({ preventScroll: true })
   }
 
-  function chooseClass(name: string) {
-    if (readOnly || drag) return
-    if (current && selected !== null) replace(selected, { ...current, label: name })
-    else startDrawing()
-    setNewLabel(name)
+  function activateProblem(index: number, group: Problem) {
+    setActiveGroup(index)
+    setSelected(null)
+    setDrawing(!readOnly && !group.boxes.length)
+    setNewLabel(field.requiredClasses?.[0] ?? field.classes[0])
+    if (group.boxes.length) focusPage(group.boxes)
+  }
+
+  function addProblem() {
+    const used = new Set(groups.map(group => group.number))
+    let number = problem.number + 1
+    if (!Number.isSafeInteger(number) || number < 1) number = 1
+    while (used.has(number)) number++
+    const next = { number, boxes: [] }
+    changeRegions([...groups, next])
+    activateProblem(groups.length, next)
+    viewport.current?.focus({ preventScroll: true })
+  }
+
+  function removeProblem() {
+    if (value.length && !window.confirm(`Delete problem ${problem.number} and its ${value.length} regions?`)) return
+    const next = groups.toSpliced(activeGroup, 1)
+    const index = Math.min(activeGroup, next.length - 1)
+    changeRegions(next)
+    activateProblem(index, next[index])
+  }
+
+  function moveToProblem(index: number, target: number) {
+    if (target === activeGroup) return
+    const destination = groups[target]
+    const boxes = [...destination.boxes, value[index]]
+    changeRegions(groups.with(activeGroup, { ...problem, boxes: value.toSpliced(index, 1) })
+      .with(target, { ...destination, boxes }))
+    setActiveGroup(target)
+    setSelected(boxes.length - 1)
   }
 
   function begin(event: PointerEvent<HTMLDivElement>) {
@@ -201,10 +242,11 @@ function Workbench({ field, source, page, title, value, onChange, readOnly }: Pr
       setDrag({ id, start, operation: 'draw', index: value.length, box })
     } else if (event.button === 0 && hit) {
       const index = Number(hit.dataset.box)
-      select(index)
+      const group = Number(hit.dataset.group)
+      select(index, false, group)
       if (readOnly) return
       const operation = corners.find(corner => corner === target.dataset.corner) ?? 'move'
-      setDrag({ id, start, operation, index, box: value[index] })
+      setDrag({ id, start, operation, index, box: groups[group].boxes[index] })
     } else if (zoom > 1) {
       setDrag({ id, operation: 'pan', start: { x: view.scrollLeft + event.clientX, y: view.scrollTop + event.clientY } })
     } else {
@@ -239,7 +281,7 @@ function Workbench({ field, source, page, title, value, onChange, readOnly }: Pr
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return
+    if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || (event.target as HTMLElement).matches('input, select')) return
     const key = event.key.toLowerCase()
     if (key === 'escape') {
       if (drag) cancel()
@@ -251,7 +293,7 @@ function Workbench({ field, source, page, title, value, onChange, readOnly }: Pr
     else if (readOnly) return
     else if (key === 'v') setDrawing(false)
     else if (key === 'b') startDrawing()
-    else if (/^[1-9]$/.test(key) && field.classes[Number(key) - 1]) chooseClass(field.classes[Number(key) - 1])
+    else if (/^[1-9]$/.test(key) && field.classes[Number(key) - 1]) startDrawing(field.classes[Number(key) - 1])
     else if (key === 'enter' && draw && event.target === viewport.current) {
       const rect = viewport.current.getBoundingClientRect()
       const center = pointInImage(image.current!, rect.left + rect.width / 2, rect.top + rect.height / 2)
@@ -259,6 +301,7 @@ function Workbench({ field, source, page, title, value, onChange, readOnly }: Pr
       add({ label, x: clamp(center.x - extent / 2, 0, 1 - extent), y: clamp(center.y - extent / 2, 0, 1 - extent), width: extent, height: extent })
     } else if (key === 'delete' || key === 'backspace') {
       const focused = (event.target as HTMLElement).closest<HTMLElement>('[data-box]')
+      if (focused?.dataset.group !== undefined && Number(focused.dataset.group) !== activeGroup) return
       const index = focused ? Number(focused.dataset.box) : selected
       if (index === null || event.repeat) return
       remove(index)
@@ -278,6 +321,34 @@ function Workbench({ field, source, page, title, value, onChange, readOnly }: Pr
     ? drag.operation === 'draw' ? [...value, draft] : value.map((box, index) => index === drag.index ? draft : box)
     : value
 
+  const rows = <>
+    {!value.length && <p className="im-help">{readOnly ? 'No boxes.' : grouped
+      ? 'Use the printed problem number. Choose a class and drag on the page.'
+      : 'Choose a class and drag on the image.'}</p>}
+    {value.map((box, index) => (
+      <div key={index} data-box={index} ref={index === selected ? activeRow : null}>
+        <div className="im-row" data-selected={index === selected}>
+          <button type="button" aria-pressed={index === selected} onClick={() => select(index, true)} aria-label={`Select box ${index + 1}: ${box.label}`}>
+            <span className="im-number">{index + 1}</span>
+            <span className="im-swatch" style={{ background: colorFor(field.classes.indexOf(box.label)) }} />
+            <span>{box.label}</span>
+          </button>
+          {!readOnly && <button type="button" className="im-delete" aria-label={`Delete box ${index + 1}: ${box.label}`} title="Delete box" onClick={() => remove(index)}><Trash2 size={15} /></button>}
+        </div>
+        {!readOnly && index === selected && <div className="im-edit-region">
+          <label>Class<select aria-label={`Change class for box ${index + 1}`} value={box.label}
+            onChange={event => replace(index, { ...box, label: event.target.value })}>
+            {field.classes.map(name => <option key={name}>{name}</option>)}
+          </select></label>
+          {groups.length > 1 && <label>Problem<select aria-label={`Move box ${index + 1} to problem`} value={activeGroup}
+            onChange={event => moveToProblem(index, Number(event.target.value))}>
+            {groups.map((group, position) => <option key={position} value={position}>{group.number}</option>)}
+          </select></label>}
+        </div>}
+      </div>
+    ))}
+  </>
+
   return (
     <section className="im-editor" data-pdf={!!page} aria-label={field.label} onKeyDown={onKeyDown}>
       <div className="im-workspace">
@@ -288,15 +359,15 @@ function Workbench({ field, source, page, title, value, onChange, readOnly }: Pr
               <button type="button" aria-label="Select" aria-pressed={!draw} aria-keyshortcuts="V" disabled={!scale} title="Select and move (V)" onClick={() => setDrawing(false)}>
                 <MousePointer2 size={16} /> Select <kbd>V</kbd>
               </button>
-              <button type="button" aria-label="Draw box" aria-pressed={draw} aria-keyshortcuts="B" disabled={!scale} title="Draw box (B)" onClick={startDrawing}>
+              <button type="button" aria-label="Draw box" aria-pressed={draw} aria-keyshortcuts="B" disabled={!scale} title="Draw box (B)" onClick={() => startDrawing()}>
                 <SquareDashed size={17} /> Draw box <kbd>B</kbd>
               </button>
             </div>
           )}
           {page && <a className="im-source" href={source} target="_blank" rel="noreferrer" title="Open original PDF in a new tab">PDF page {page}</a>}
           <div className="im-zoom" role="group" aria-label="Image zoom">
-            {page && <button type="button" className="im-focus" disabled={!scale} onClick={focusPage}
-              title={value.length ? 'Fit all annotated regions' : 'Fit the page width'}>{value.length ? 'Focus boxes' : 'Fit width'}</button>}
+            {page && <button type="button" className="im-focus" disabled={!scale} onClick={() => focusPage()}
+              title={allBoxes.length ? 'Fit all annotated regions' : 'Fit the page width'}>{allBoxes.length ? 'Focus boxes' : 'Fit width'}</button>}
             <button type="button" aria-label="Zoom out" title="Zoom out (-)" onClick={() => changeZoom(zoom - 0.25)} disabled={!scale || zoom <= 0.5}><Minus size={16} /></button>
             <span title="Zoom relative to fit">{zoom * 100}%</span>
             <button type="button" aria-label="Zoom in" title="Zoom in (+)" onClick={() => changeZoom(zoom + 0.25)} disabled={!scale || zoom >= 4}><Plus size={16} /></button>
@@ -317,23 +388,24 @@ function Workbench({ field, source, page, title, value, onChange, readOnly }: Pr
                 : <img key={retry} src={source} alt={title} draggable={false}
                     onLoad={({ currentTarget }) => setSize({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })}
                     onError={() => setFailed(true)} />}
-              {!!scale && boxes.map((box, index) => {
-                const active = selected === index
+              {!!scale && groups.map((group, groupIndex) => (groupIndex === activeGroup ? boxes : group.boxes).map((box, index) => {
+                const active = groupIndex === activeGroup && selected === index
                 const style = {
                   '--im-color': colorFor(field.classes.indexOf(box.label)),
                   left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%`,
                 } as CSSProperties
                 return (
-                  <button key={index} type="button" data-box={index} className="im-box" style={style}
-                    aria-label={`Box ${index + 1}: ${box.label}`} aria-pressed={active} tabIndex={draw ? -1 : 0}
-                    onClick={() => select(index)}>
+                  <button key={index} type="button" data-box={index} data-group={groupIndex} className="im-box" style={style}
+                    aria-label={`${grouped ? `Problem ${group.number}, ` : ''}Box ${index + 1}: ${box.label}`}
+                    aria-pressed={active} tabIndex={draw ? -1 : 0}
+                    onClick={() => select(index, false, groupIndex)}>
                     <span className="im-tag" title={box.label} data-inside={box.y * height < 23} data-right={box.x > 0.7}>
-                      <span>{index + 1}</span><span>{box.label}</span>
+                      <span>{grouped && `${group.number || '?'}·`}{index + 1}</span><span>{box.label}</span>
                     </span>
                     {active && !readOnly && corners.map(corner => <span key={corner} className="im-grip" data-corner={corner} />)}
                   </button>
                 )
-              })}
+              }))}
             </div>
             {!size && (failed ? (
               <div className="im-notice" role="alert">
@@ -344,44 +416,53 @@ function Workbench({ field, source, page, title, value, onChange, readOnly }: Pr
           </div>
         </div>
         <div className="im-hints">
-          {size && (draw ? <span>Drag to draw or press <kbd>Enter</kbd> to place a box</span>
+          {size && (draw ? <span>Drag to draw {label}{grouped && ` for problem ${problem.number || '?'}`} or press <kbd>Enter</kbd> to place</span>
             : !current || readOnly ? <span>{zoom > 1 ? 'Drag the background to pan' : 'Select a box on the image or in the list'}</span>
             : <><span><kbd>Arrows</kbd> Move</span><span><kbd>Shift + arrows</kbd> Resize</span><span><kbd>Del</kbd> Delete</span></>)}
         </div>
       </div>
-      <aside className="im-inspector" aria-label="Box inspector" ref={inspector}>
-        <div className="im-section">
+      <aside className="im-inspector" aria-label="Box inspector">
+        <div className="im-section im-palette">
           <div className="im-heading">
-            <h3>{readOnly ? 'Classes' : 'Class'}</h3>
-            {!readOnly && <span>{selected !== null ? `Box ${selected + 1}` : 'New boxes'}</span>}
+            <h3>{readOnly ? 'Classes' : 'Draw region'}</h3>
+            {grouped && <span>Problem {problem.number || '?'}</span>}
           </div>
           {field.classes.map((name, index) => {
             const swatch = <span className="im-swatch" style={{ background: colorFor(index) }} />
             return readOnly ? (
               <div className="im-class" key={name}>{swatch}<span>{name}</span><span>{value.filter(box => box.label === name).length}</span></div>
             ) : (
-              <button key={name} type="button" className="im-class" aria-pressed={label === name} aria-label={name}
+              <button key={name} type="button" className="im-class" aria-pressed={draw && label === name} aria-label={name}
                 aria-keyshortcuts={index < 9 ? String(index + 1) : undefined}
-                title={selected !== null ? `Change box ${selected + 1} to ${name}` : `Draw ${name}`} onClick={() => chooseClass(name)}>
-                {swatch}<span>{name}</span>{label === name && <Check size={15} />}{index < 9 && <kbd>{index + 1}</kbd>}
+                title={`Draw a new ${name} box`} onClick={() => startDrawing(name)}>
+                {swatch}<span>{name}</span>{draw && label === name && <Check size={15} />}{index < 9 && <kbd>{index + 1}</kbd>}
               </button>
             )
           })}
         </div>
-        <div className="im-section">
-          <div className="im-heading"><h3>{field.label}</h3><span>{value.length}</span></div>
-          {field.help && <p className="im-help">{field.help}</p>}
-          {!value.length && <p className="im-help">No boxes yet.</p>}
-          {value.map((box, index) => (
-            <div key={index} className="im-row" data-box={index} data-selected={index === selected} ref={index === selected ? activeRow : null}>
-              <button type="button" aria-pressed={index === selected} onClick={() => select(index, true)} aria-label={`Select box ${index + 1}: ${box.label}`}>
-                <span className="im-number">{index + 1}</span>
-                <span className="im-swatch" style={{ background: colorFor(field.classes.indexOf(box.label)) }} />
-                <span>{box.label}</span>
-              </button>
-              {!readOnly && <button type="button" className="im-delete" aria-label={`Delete box ${index + 1}: ${box.label}`} title="Delete box" onClick={() => remove(index)}><Trash2 size={15} /></button>}
+        <div className="im-section im-regions" ref={inspector}>
+          <div className="im-heading"><h3>{field.label}</h3>
+            {grouped && !readOnly ? <button className="im-add-problem" type="button" onClick={addProblem} disabled={!!drag}>
+              <Plus size={14} />Add problem</button> : <span>{allBoxes.length}</span>}
+          </div>
+          {grouped ? groups.map((group, index) => {
+            const active = index === activeGroup
+            return <div key={index} className="im-problem" data-active={active} ref={active ? activeProblem : null}>
+              <div className="im-problem-head">
+                {active && !readOnly ? <label><ChevronDown size={15} />Problem
+                  <input type="number" min={1} aria-label="Problem number" value={group.number || ''}
+                    onChange={event => changeRegions(groups.with(index, { ...group, number: Number(event.target.value) }))} />
+                </label> : <button type="button" disabled={!!drag} aria-expanded={active} onClick={() => activateProblem(index, group)}>
+                  {active ? <ChevronDown size={15} /> : <ChevronRight size={15} />}Problem {group.number || '?'}
+                </button>}
+                <span title={`${group.boxes.length} regions`}>{group.boxes.length}</span>
+                {active && !readOnly && groups.length > 1 && <button type="button" className="im-remove-problem"
+                  aria-label={`Delete problem ${group.number}`} title="Delete problem" onClick={removeProblem} disabled={!!drag}><Trash2 size={14} /></button>}
+              </div>
+              {active && rows}
             </div>
-          ))}
+          }) : rows}
+          {field.help && <p className="im-help">{field.help}</p>}
         </div>
       </aside>
     </section>
