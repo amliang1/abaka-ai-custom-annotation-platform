@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { ArrowLeft, FilePlus2, Plus } from 'lucide-react'
 import { sourceType } from '../shared/imports.ts'
-import type { DatasetSummary, DatasetVersion, SourceConfig } from '../shared/types.ts'
+import type { DatasetSummary, DatasetVersion, MediaAliases, SourceConfig } from '../shared/types.ts'
 import { api, messageOf } from './api.ts'
 import { DatasetCatalog, sourceLabels } from './DatasetCatalog.tsx'
-import { newBatch, publicationForm } from './imports.ts'
+import { newBatch, publicationForm, selectBatch } from './imports.ts'
 import { SourceInputs } from './SourceInputs.tsx'
 import { Dialog } from './ui.tsx'
 
@@ -16,8 +16,8 @@ function sourceConfig(type: string): SourceConfig {
   return { modality: type === 'audio' || type === 'image' ? type : 'text' }
 }
 
-function PublishDataset({ userId, base, back, setBusy }: {
-  userId: string; base?: DatasetSummary; back: (notice?: string) => void; setBusy: (value: boolean) => void
+function PublishDataset({ userId, base, back, setBusy, mediaAliases }: {
+  userId: string; base?: DatasetSummary; back: (notice?: string) => void; setBusy: (value: boolean) => void; mediaAliases?: MediaAliases
 }) {
   const [name, setName] = useState(base?.name ?? '')
   const [config, setConfig] = useState<SourceConfig>(() => base ? { modality: base.modality, pdf: base.pdf } : sourceConfig('text'))
@@ -25,7 +25,8 @@ function PublishDataset({ userId, base, back, setBusy }: {
   const [reading, setReading] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const count = batch.rows.length - batch.excluded.size
+  const selection = selectBatch(config, batch, mediaAliases)
+  const count = selection.items.length
 
   async function publish() {
     if (!count || !name.trim() || saving || reading) return
@@ -33,7 +34,7 @@ function PublishDataset({ userId, base, back, setBusy }: {
     setSaving(true)
     setError('')
     try {
-      const result = await api.publish(userId, publicationForm(config, batch, name, base))
+      const result = await api.publish(userId, publicationForm(config, batch, selection.items, name, base))
       back(`${name.trim()} · v${result.version} saved. ${base ? 'Existing projects still use their pinned versions.' : 'Ready to use in a project.'}`)
     } catch (problem) {
       setError(messageOf(problem))
@@ -58,7 +59,7 @@ function PublishDataset({ userId, base, back, setBusy }: {
         </div>
         <p>Save sources once and reuse them across projects you administer. No tasks are created here.</p>
       </>}
-      <SourceInputs project={config} batch={batch} building reading={reading} setReading={setReading} setError={setError}
+      <SourceInputs project={config} batch={batch} selection={selection} mediaAliases={mediaAliases} building reading={reading} setReading={setReading} setError={setError}
         onChange={(next, pdf) => { setBatch(next); setConfig({ modality: config.modality, pdf }); setError('') }} />
       {error && <div className="form-error" role="alert">{error}</div>}
     </div>
@@ -71,8 +72,8 @@ function PublishDataset({ userId, base, back, setBusy }: {
   </>
 }
 
-export function DatasetLibrary({ userId, close, start }: {
-  userId: string; close: () => void; start: (dataset: DatasetVersion) => void
+export function DatasetLibrary({ userId, mediaAliases, close, start }: {
+  userId: string; close: () => void; start: (dataset: DatasetVersion) => void; mediaAliases?: MediaAliases
 }) {
   const [view, setView] = useState<View>({ kind: 'browse' })
   const [busy, setBusy] = useState(false)
@@ -100,6 +101,6 @@ export function DatasetLibrary({ userId, close, start }: {
         <FilePlus2 size={16} />New project from v{view.dataset.version}
       </button></footer>
     </>}
-    {view.kind === 'publish' && <PublishDataset userId={userId} base={view.base} setBusy={setBusy} back={back} />}
+    {view.kind === 'publish' && <PublishDataset userId={userId} mediaAliases={mediaAliases} base={view.base} setBusy={setBusy} back={back} />}
   </Dialog>
 }

@@ -1,35 +1,44 @@
 import { useState, type FormEvent } from 'react'
-import { Database, FilePlus2, Plus, Search } from 'lucide-react'
-import type { ProjectDefinition, Task, Workspace } from '../shared/types.ts'
+import { Database, Download, FilePlus2, History, Plus, Search } from 'lucide-react'
+import type { Task, User, Workspace } from '../shared/types.ts'
 import { messageOf, type Write } from './api.ts'
-import { importForm, newBatch, selectedItems } from './imports.ts'
+import { importForm, newBatch, selectBatch } from './imports.ts'
 import { SourceInputs } from './SourceInputs.tsx'
+import { TaskHistory } from './TaskHistory.tsx'
+import { ExportAnnotations } from './ExportAnnotations.tsx'
 import { Dialog, ModalityIcon, statuses, StatusLabel, taskNumber } from './ui.tsx'
 
-function ImportItems({ userId, project, write, busy, close }: {
-  userId: string; project: ProjectDefinition; write: Write; busy: boolean; close: () => void
+function ImportItems({ userId, workspace: { project, tasks, mediaAliases }, write, busy, close }: {
+  userId: string; workspace: Workspace; write: Write; busy: boolean; close: () => void
 }) {
   const [batch, setBatch] = useState(newBatch)
   const [reading, setReading] = useState(false)
   const [error, setError] = useState('')
-  const items = selectedItems(batch)
+  const selection = selectBatch(project, batch, mediaAliases, tasks)
+  const { items, indices, duplicates } = selection
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy || reading || !items.length) return
     try {
-      const form = importForm({ ...project, items }, batch)
-      await write('items', form, `${items.length} ${items.length === 1 ? 'task' : 'tasks'} created. Assign a worker to get started.`)
+      const form = importForm({ ...project, items }, batch, indices)
+      await write('items', form, ({ created = items.length, skipped = 0 }) => {
+        const totalSkipped = skipped + (batch.includeDuplicates ? 0 : duplicates.size)
+        const result = `${created} ${created === 1 ? 'task' : 'tasks'} created.`
+        return totalSkipped ? `${result} ${totalSkipped} ${totalSkipped === 1 ? 'duplicate' : 'duplicates'} skipped.`
+          : `${result} Assign a worker to get started.`
+      })
       close()
     } catch (problem) {
       setError(messageOf(problem))
     }
   }
   return (
-    <Dialog title="Add items" onClose={() => { if (!busy) close() }}>
+    <Dialog title="Add items" className="add-items" onClose={() => { if (!busy) close() }}>
       <form onSubmit={submit}>
         <div className="dialog-content import-body" inert={busy || reading}>
-          <SourceInputs userId={userId} project={project} batch={batch} reading={reading} setReading={setReading} setError={setError}
+          <SourceInputs userId={userId} project={project} batch={batch} selection={selection} mediaAliases={mediaAliases}
+            reading={reading} setReading={setReading} setError={setError}
             onChange={next => { setBatch(next); setError('') }} />
           {error && <div className="form-error" role="alert">{error}</div>}
         </div>
@@ -58,10 +67,13 @@ function Metrics({ tasks }: { tasks: Task[] }) {
   )
 }
 
-export function Admin({ userId, workspace: { project, workers, tasks, datasets }, write, busy }: {
-  userId: string; workspace: Workspace; write: Write; busy: boolean
+export function Admin({ userId, users, workspace, write, busy }: {
+  userId: string; users: User[]; workspace: Workspace; write: Write; busy: boolean
 }) {
+  const { project, workers, tasks, datasets } = workspace
   const [adding, setAdding] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [history, setHistory] = useState<Task>()
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
@@ -83,7 +95,10 @@ export function Admin({ userId, workspace: { project, workers, tasks, datasets }
       <div className="admin-inner">
         <header className="admin-head">
           <div><p className="eyebrow">{project.name}</p><h1>Task management</h1></div>
-          <button className="btn primary" onClick={() => setAdding(true)}><Plus size={17} />Add items</button>
+          <div className="admin-actions">
+            <button className="btn" onClick={() => setExporting(true)}><Download size={16} />Export annotations</button>
+            <button className="btn primary" onClick={() => setAdding(true)}><Plus size={17} />Add items</button>
+          </div>
         </header>
         {!!datasets?.length && <details className="project-datasets">
           <summary><Database size={14} />{datasets.length === 1 ? `${datasets[0].name} · v${datasets[0].version}` : `${datasets.length} pinned imports`}</summary>
@@ -114,14 +129,20 @@ export function Admin({ userId, workspace: { project, workers, tasks, datasets }
                     {workers.map(worker => <option key={worker.id} value={worker.id}>{worker.name}</option>)}
                   </select>
                 )}</td>
-                <td>{task.attempts.length}</td>
+                <td>{task.attempts.length ? <button className="btn quiet submission-history"
+                  aria-label={`Task history ${taskNumber(task.number)}`} onClick={() => setHistory(task)}>
+                  {task.attempts.some(attempt => attempt.review?.overrideReason) && <span>Override</span>}
+                  <History size={15} />{task.attempts.length}
+                </button> : 0}</td>
               </tr>
             ))}</tbody>
           </table>
           {!visible.length && <div className="empty-table">{tasks.length ? 'No matching tasks. Try another search or filter.' : 'Add items to create the first tasks.'}</div>}
         </div>
       </div>
-      {adding && <ImportItems userId={userId} project={project} busy={busy} write={write} close={() => { setAdding(false); setQuery(''); setStatus('') }} />}
+      {history && <TaskHistory task={history} checks={project.review.checks} users={users} onClose={() => setHistory(undefined)} />}
+      {exporting && <ExportAnnotations userId={userId} project={project} close={() => setExporting(false)} />}
+      {adding && <ImportItems userId={userId} workspace={workspace} busy={busy} write={write} close={() => { setAdding(false); setQuery(''); setStatus('') }} />}
     </main>
   )
 }

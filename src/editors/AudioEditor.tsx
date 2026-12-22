@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AudioLines, Crosshair, Pause, Play, Plus, Trash2 } from 'lucide-react'
 import type { EditorProps, Turn, TurnsField } from '../../shared/types.ts'
+import { turnTimingIssue } from '../../shared/validation.ts'
 import './audio.css'
 
 type AudioProps = EditorProps<TurnsField, Turn[]>
@@ -51,7 +52,7 @@ function Timeline({ source, duration, time, seek }: {
 }) {
   const [path, setPath] = useState('')
   useEffect(() => {
-    if (!source.startsWith('/') || !duration || duration > 120) return
+    if ((!source.startsWith('/') && !source.startsWith('blob:')) || !duration || duration > 120) return
     const controller = new AbortController()
     waveform(source, controller.signal).then(data => {
       if (!controller.signal.aborted) setPath(data)
@@ -83,7 +84,7 @@ export function AudioEditor(props: AudioProps) {
 
 function Recording({ field, source, title, value, onChange, readOnly }: AudioProps) {
   const audio = useRef<HTMLAudioElement>(null)
-  const stopAt = useRef<number | null>(null)
+  const previewIndex = useRef<number | null>(null)
   const turns = useRef<HTMLOListElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
   const focusTurn = useRef<number | null>(null)
@@ -95,13 +96,14 @@ function Recording({ field, source, title, value, onChange, readOnly }: AudioPro
   const syncTime = useCallback(() => {
     const media = audio.current
     if (!media) return
-    if (stopAt.current !== null && media.currentTime >= stopAt.current) {
+    const turn = previewIndex.current === null ? undefined : value[previewIndex.current]
+    if (turn && media.currentTime >= turn.end) {
+      previewIndex.current = null
       media.pause()
-      media.currentTime = stopAt.current
-      stopAt.current = null
+      media.currentTime = Math.max(0, turn.end)
     }
     setTime(media.currentTime)
-  }, [])
+  }, [value])
 
   useEffect(() => {
     const media = audio.current
@@ -128,28 +130,46 @@ function Recording({ field, source, title, value, onChange, readOnly }: AudioPro
   }, [value.length])
 
   function seek(position: number) {
-    stopAt.current = null
+    previewIndex.current = null
     if (audio.current) audio.current.currentTime = Math.min(position, duration)
     syncTime()
   }
 
-  function play(turn?: Turn) {
+  function play(index?: number) {
     const media = audio.current
     if (!media) return
-    if (turn) seek(turn.start)
+    if (index !== undefined) seek(value[index].start)
     else if (media.ended) seek(0)
-    stopAt.current = turn?.end ?? null
+    previewIndex.current = index ?? null
     media.play().catch(reason => {
       if (reason.name !== 'AbortError') setError('Playback failed. Try loading the recording again.')
     })
   }
 
   function update(index: number, change: Partial<Turn>) {
+    if (previewIndex.current === index && change.start !== undefined && audio.current && change.start > audio.current.currentTime) {
+      previewIndex.current = null
+      audio.current.pause()
+    }
     onChange(value.map((turn, position) => position === index ? { ...turn, ...change } : turn))
   }
 
+  function removeTurn(index: number) {
+    if (previewIndex.current === index) {
+      previewIndex.current = null
+      audio.current?.pause()
+    } else if (previewIndex.current !== null && index < previewIndex.current) {
+      previewIndex.current--
+    }
+    focusTurn.current = Math.min(index, value.length - 2)
+    onChange(value.filter((_, position) => position !== index))
+  }
+
+  const last = value.at(-1)
+  const atLimit = !!last && duration > 0 && last.end >= seconds(duration)
+
   function addTurn() {
-    const last = value.at(-1)
+    if (atLimit) return
     const now = seconds(audio.current?.currentTime ?? 0)
     const start = Math.max(last?.end ?? 0, now < seconds(duration) ? now : 0)
     const end = Math.min(seconds(start + 1), seconds(duration) || start + 1)
@@ -174,7 +194,7 @@ function Recording({ field, source, title, value, onChange, readOnly }: AudioPro
         {error ? <>
           <span role="alert">{error}</span>
           <button type="button" onClick={() => {
-            stopAt.current = null
+            previewIndex.current = null
             setError('')
             setDuration(0)
             setTime(0)
@@ -200,8 +220,9 @@ function Recording({ field, source, title, value, onChange, readOnly }: AudioPro
         <div>
           <h3>{field.label} <span>{value.length} {value.length === 1 ? 'turn' : 'turns'}</span></h3>
           {field.help && <p>{field.help}</p>}
+          {!readOnly && atLimit && <p>To add another turn, end the last one before {seconds(duration)} s.</p>}
         </div>
-        {!readOnly && <button ref={addButton} type="button" className="au-add" onClick={addTurn}>
+        {!readOnly && <button ref={addButton} type="button" className="au-add" disabled={atLimit} onClick={addTurn}>
           <Plus size={16} /> Add turn
         </button>}
       </div>
@@ -215,16 +236,15 @@ function Recording({ field, source, title, value, onChange, readOnly }: AudioPro
           const number = index + 1
           const active = time >= turn.start && time < turn.end
           const invalid = turn.start < 0 || turn.end <= turn.start
-          const problem = invalid ? 'Start must be nonnegative and earlier than end.'
-            : index && turn.start < value[index - 1].end ? 'This turn overlaps the previous turn.'
-            : duration && turn.end > seconds(duration) ? 'This turn goes past the recording.' : ''
+          const problem = turnTimingIssue(index, turn.start, turn.end, value[index - 1]?.end ?? 0)
+            ?? (duration && turn.end > seconds(duration) ? `Turn ${number} ends after the recording (${seconds(duration)} s).` : '')
           const pause = active && playing
           return (
             <li key={index} aria-current={active ? 'time' : undefined}>
               <div className="au-tools">
                 <span className="au-index">{String(number).padStart(2, '0')}</span>
                 <button type="button" className="au-preview" aria-label={`${pause ? 'Pause' : 'Play'} turn ${number}`}
-                  disabled={invalid || turn.start >= duration || !!error} onClick={() => pause ? audio.current?.pause() : play(turn)}>
+                  disabled={invalid || turn.start >= duration || !!error} onClick={() => pause ? audio.current?.pause() : play(index)}>
                   {pause ? <Pause size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
                 </button>
                 {readOnly ? <>
@@ -250,10 +270,7 @@ function Recording({ field, source, title, value, onChange, readOnly }: AudioPro
                     ))}
                   </div>
                   <button type="button" className="au-remove" aria-label={`Remove turn ${number}`} title="Remove turn"
-                    onClick={() => {
-                      focusTurn.current = Math.min(index, value.length - 2)
-                      onChange(value.filter((_, position) => position !== index))
-                    }}><Trash2 size={16} /></button>
+                    onClick={() => removeTurn(index)}><Trash2 size={16} /></button>
                 </>}
               </div>
               {readOnly ? <p className="au-text">{turn.text}</p>

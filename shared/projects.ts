@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { Annotation, ProjectDefinition, ProjectFile, SourceConfig } from './types.ts'
 import { users } from './users.ts'
 import { pdfPage } from './pdf.ts'
-import { validateAnnotation } from './validation.ts'
+import { recommendReview, validateAnnotation } from './validation.ts'
 
 const label = z.string().trim().min(1, 'Enter a value.')
 const role = z.enum(['admin', 'worker', 'reviewer'])
@@ -16,7 +16,11 @@ export const datasetConfig = z.strictObject({
   pdf: z.strictObject({ file: pdfFile, pages: pdfPages }).optional(),
 }).refine(config => !config.pdf || config.modality === 'image', 'Only image datasets can use PDF pages.')
 
-function projectSchema(draft: boolean) {
+function projectSchema(mode: 'draft' | 'preview' | 'publish') {
+  const draft = mode === 'draft'
+  const publishing = mode === 'publish'
+  // A preview runs real controls but does not publish a definition or assign a team.
+  const metadata = publishing ? label : z.string()
   const id = draft ? z.string() : z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/, 'Start with a letter or number. Use only letters, numbers, dots, underscores and hyphens.')
   const text = draft ? z.string() : label
   const labels = draft ? z.array(text) : z.array(text).min(1, 'Add at least one entry.')
@@ -38,7 +42,7 @@ function projectSchema(draft: boolean) {
     z.strictObject({ ...base, type: z.literal('text'), minLength: min, placeholder: z.string().optional() }),
   ])
   return z.strictObject({
-    name: text, id, instructions: text, modality,
+    name: metadata, id: publishing ? id : z.string(), instructions: metadata, modality,
     pdf: z.strictObject({
       file: draft ? z.string() : pdfFile,
       pages: draft ? z.array(positive).min(1) : pdfPages,
@@ -46,8 +50,11 @@ function projectSchema(draft: boolean) {
     }).optional(),
     fields: z.array(field).min(draft ? 0 : 1, 'Add an annotation field.').refine(fields => draft || new Set(fields.map(field => field.id)).size === fields.length,
       'Field IDs must be unique.'),
-    review: z.strictObject({ checks: labels }),
-    members: z.record(userId, role).refine(members => draft || role.options.every(value => Object.values(members).includes(value)),
+    review: z.strictObject({
+      checks: publishing ? labels : z.array(z.string()),
+      mode: z.enum(['simple', 'structured']).optional(),
+    }),
+    members: z.record(userId, role).refine(members => !publishing || role.options.every(value => Object.values(members).includes(value)),
       'Include at least one admin, worker and reviewer.'),
     items: z.array(z.unknown()).default([]),
   }).superRefine((project, context) => {
@@ -63,8 +70,8 @@ function projectSchema(draft: boolean) {
   })
 }
 
-const draftSchema = projectSchema(true)
-const definition = projectSchema(false)
+const definition = projectSchema('publish')
+const schemas = { draft: projectSchema('draft'), preview: projectSchema('preview'), import: definition, seed: definition }
 
 export function itemSchema(project: SourceConfig) {
   return z.strictObject({
@@ -92,19 +99,50 @@ export function annotationSchema(project: ProjectDefinition, mode: 'draft' | 'su
   })
 }
 
-export const reviewSchema = z.strictObject({
+const reviewSchema = z.strictObject({
   decision: z.enum(['pass', 'fail']),
   comment: z.string().trim().min(1, 'Enter a review comment.'),
+  results: z.array(z.strictObject({
+    mark: z.enum(['pass', 'fail', 'na']),
+    note: z.string().trim().optional(),
+  })).optional(),
+  overrideReason: z.string().trim().min(1, 'Explain why you are overriding the recommendation.').optional(),
 })
 
-export function parseProject(input: unknown, mode: 'draft' | 'import' | 'seed'): ProjectFile {
-  const { items, ...project } = (mode === 'draft' ? draftSchema : definition).parse(input)
+function projectReview({ review }: ProjectDefinition) {
+  return reviewSchema.superRefine(({ results, decision, overrideReason }, context) => {
+    if (review.mode !== 'structured') {
+      if (results || overrideReason) context.addIssue({ code: 'custom', message: 'Simple reviews accept only a decision and comment.' })
+      return
+    }
+    if (results?.length !== review.checks.length) {
+      return context.addIssue({ code: 'custom', path: ['results'], message: 'Mark every review criterion in order.' })
+    }
+    const suggested = recommendReview(results)
+    if (!suggested) {
+      context.addIssue({ code: 'custom', path: ['results'], message: 'Mark at least one criterion Pass or Fail.' })
+    } else if (decision !== suggested && !overrideReason) {
+      context.addIssue({ code: 'custom', path: ['overrideReason'], message: 'Explain why you are overriding the recommendation.' })
+    } else if (decision === suggested && overrideReason) {
+      context.addIssue({ code: 'custom', path: ['overrideReason'], message: 'Only an override can include a reason.' })
+    }
+  })
+}
+
+export function reviewRequestSchema(project: ProjectDefinition) {
+  return projectReview(project).safeExtend({ expectedAttempt: z.int().positive() })
+}
+export type ReviewRequest = z.infer<ReturnType<typeof reviewRequestSchema>>
+
+export function parseProject(input: unknown, mode: keyof typeof schemas): ProjectFile {
+  const { items, ...project } = schemas[mode].parse(input)
   const seed = z.strictObject({
-    workerId: workerSchema(project), annotation: annotationSchema(project).optional(), review: reviewSchema.optional(),
+    workerId: workerSchema(project), annotation: annotationSchema(project).optional(),
+    review: (mode === 'seed' ? projectReview(project) : reviewSchema).optional(),
   }).refine(value => !value.review || value.annotation, 'A seeded review needs an annotation.')
-  const item = mode === 'draft' ? z.strictObject({ title: z.string(), source: z.string() }) : itemSchema(project)
-  const entry = item.extend({ seed: seed.optional() })
-  const parsed = z.object({ items: z.array(entry) }).parse({ items })
+  // Validate imported sources before the preview can filter out repeated rows.
+  const entry = itemSchema(project).extend({ seed: seed.optional() })
+  const parsed = z.object({ items: z.array(entry).min(mode === 'preview' ? 1 : 0, 'Select a source item to test.') }).parse({ items })
   const sources = mode === 'seed' ? parsed.items : parsed.items.map(({ title, source }) => ({ title, source }))
   return { ...project, items: sources }
 }

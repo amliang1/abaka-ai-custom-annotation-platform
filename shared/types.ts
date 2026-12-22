@@ -3,6 +3,24 @@ export type Modality = 'image' | 'audio' | 'text'
 export type Status = 'unassigned' | 'assigned' | 'submitted' | 'rework' | 'passed'
 export type Decision = 'pass' | 'fail'
 
+export interface CriterionResult {
+  mark: Decision | 'na'
+  note?: string
+}
+
+export interface ReviewInput {
+  decision: Decision
+  comment: string
+  results?: CriterionResult[]
+  overrideReason?: string
+}
+
+export interface Review extends ReviewInput {
+  reviewerId: string
+  reviewedAt: string
+  recommendation?: Decision
+}
+
 export interface User {
   id: string
   name: string
@@ -65,7 +83,7 @@ export interface ProjectDefinition {
   pdf?: { file: string; pages: number[]; groupByProblem?: boolean }
   instructions: string
   fields: Field[]
-  review: { checks: string[] }
+  review: { checks: string[]; mode?: 'simple' | 'structured' }
   members: Record<string, Role>
 }
 
@@ -74,7 +92,32 @@ export interface Item {
   source: string
 }
 
+export type AnnotationFormat = 'json' | 'jsonl'
+
+export interface ApprovedAnnotation extends Item {
+  projectId: string
+  taskId: string
+  taskNumber: number
+  modality: Modality
+  dataset: { id: string; version: number; rowIndex: number }
+  annotation: Annotation
+  review: {
+    mode: 'simple' | 'structured'
+    decision: 'pass'
+    recommendation: Decision | null
+    overridden: boolean
+    attempt: number
+    reviewedAt: string
+  }
+}
+
+export interface AnnotationPreview {
+  count: number
+  first: ApprovedAnnotation | null
+}
+
 export type SourceConfig = Pick<ProjectDefinition, 'modality' | 'pdf'>
+export type MediaAliases = Record<string, string>
 
 export interface DatasetRef {
   datasetId: string
@@ -106,7 +149,7 @@ export interface SeedItem extends Item {
   seed?: {
     workerId: string
     annotation?: Annotation
-    review?: { decision: Decision; comment: string }
+    review?: ReviewInput
   }
 }
 
@@ -115,7 +158,7 @@ export type ProjectFile = ProjectDefinition & { items: SeedItem[] }
 export interface Attempt {
   annotation: Annotation
   submittedAt: string
-  review: { reviewerId: string; decision: Decision; comment: string; reviewedAt: string } | null
+  review: Review | null
 }
 
 export interface Task extends Item {
@@ -124,7 +167,7 @@ export interface Task extends Item {
   workerId: string | null
   status: Status
   attempts: Attempt[]
-  draft?: { annotation: Annotation; savedAt: string }
+  draft?: { annotation: Annotation; savedAt: string; revision?: number }
 }
 
 export interface Workspace {
@@ -133,6 +176,7 @@ export interface Workspace {
   workers: User[]
   tasks: Task[]
   datasets?: DatasetPin[]
+  mediaAliases?: MediaAliases
 }
 
 export interface EditorProps<Control, Value> {

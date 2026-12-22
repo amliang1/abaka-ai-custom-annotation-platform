@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BookOpen, Check, ChevronDown, ChevronsUpDown, Code2, Copy, Database, Download, Plus, RefreshCw, Upload } from 'lucide-react'
 import type { ProjectDefinition, ProjectSummary, User, Workspace } from '../shared/types.ts'
+import { reviewModes } from './Rubric.tsx'
 import { ProjectBuilder, type BuilderStart } from './builder/ProjectBuilder.tsx'
 import { DatasetLibrary } from './DatasetLibrary.tsx'
 import { ExportProject } from './ExportProject.tsx'
@@ -44,11 +45,14 @@ function Picker({ label, trigger, children }: { label: string; trigger: ReactNod
 }
 
 function Brief({ project, onClose }: { project: ProjectDefinition; onClose: () => void }) {
+  const mode = reviewModes[project.review.mode ?? 'simple']
   return (
     <Dialog title="Project brief" onClose={onClose}>
       <div className="dialog-content brief">
         <h3>{project.name}</h3>
         <p>{project.instructions}</p>
+        <h3>{mode.label} review</h3>
+        <p>{mode.description}</p>
         <h3>Review criteria</h3>
         <Checklist checks={project.review.checks} />
         <details>
@@ -124,8 +128,9 @@ export function Header({ user, users, workspace, projects, navigate }: HeaderPro
       </div>
       {brief && <Brief project={project} onClose={() => setBrief(false)} />}
       {action === 'export' && <ExportProject userId={user.id} project={project} close={() => setAction(undefined)} />}
-      {action === 'library' && <DatasetLibrary userId={user.id} close={() => setAction(undefined)} start={dataset => setAction({ dataset })} />}
-      {action && action !== 'export' && action !== 'library' && <ProjectBuilder userId={user.id} users={users} start={action}
+      {action === 'library' && <DatasetLibrary userId={user.id} mediaAliases={workspace.mediaAliases}
+        close={() => setAction(undefined)} start={dataset => setAction({ dataset })} />}
+      {action && action !== 'export' && action !== 'library' && <ProjectBuilder userId={user.id} users={users} start={action} mediaAliases={workspace.mediaAliases}
         close={() => setAction(undefined)} open={id => navigate(user.id, id)} />}
     </header>
   )

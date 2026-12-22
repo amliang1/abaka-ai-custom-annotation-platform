@@ -1,16 +1,20 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { pipeline } from 'node:stream/promises'
 import { z } from 'zod'
-import type { ProjectSummary, Workspace } from '../shared/types.ts'
+import type { AnnotationPreview, ProjectSummary, Workspace } from '../shared/types.ts'
 import { users } from '../shared/users.ts'
 import { check, RequestError } from './errors.ts'
-import { annotationSchema, reviewSchema, workerSchema } from '../shared/projects.ts'
+import { bundledMedia } from './bundledMedia.ts'
+import { annotationSchema, reviewRequestSchema, workerSchema } from '../shared/projects.ts'
 import { readBody, readImport, readPublication } from './imports.ts'
 import { serveStatic, serveUpload } from './static.ts'
+import { encodeAnnotations } from './annotations.ts'
 import { assign, openStore, review, saveDraft, submit } from './store.ts'
 
 const store = openStore()
+const editVersion = z.strictObject({ attempts: z.int().nonnegative(), draft: z.int().nonnegative() })
 
-async function api(request: IncomingMessage, path: string) {
+async function api(request: IncomingMessage, response: ServerResponse, path: string) {
   if (path === '/api/users') {
     check(request.method === 'GET', 405, 'Expected GET.')
     return users
@@ -55,7 +59,8 @@ async function api(request: IncomingMessage, path: string) {
     check(request.method === 'GET', 405, 'Expected GET.')
     const workers = users.filter(user => project.members[user.id] === 'worker')
     const datasets = role === 'admin' ? store.pins(projectId, user.id) : undefined
-    return { project, role, workers, datasets, tasks: store.tasks(projectId, role, user.id) } satisfies Workspace
+    const mediaAliases = role === 'admin' ? bundledMedia : undefined
+    return { project, role, workers, datasets, mediaAliases, tasks: store.tasks(projectId, role, user.id) } satisfies Workspace
   }
   if (suffix === '/export') {
     check(request.method === 'GET', 405, 'Expected GET.')
@@ -63,11 +68,33 @@ async function api(request: IncomingMessage, path: string) {
     const includeItems = new URLSearchParams(request.url?.split('?')[1]).get('items') === 'true'
     return { ...project, items: includeItems ? store.sources(projectId) : [] }
   }
+  if (suffix === '/annotations/export' || suffix === '/annotations/preview') {
+    check(request.method === 'GET', 405, 'Expected GET.')
+    check(role === 'admin', 403, 'Only project admins can export annotations.')
+    const { count, records } = store.approved(project, user.id)
+    if (suffix === '/annotations/preview') {
+      return { count, first: records.next().value ?? null } satisfies AnnotationPreview
+    }
+    const params = new URL(request.url!, 'http://localhost').searchParams
+    const format = z.enum(['json', 'jsonl']).parse(params.get('format') ?? 'json')
+    // A passed task cannot be edited or removed, so an equal count means the same set.
+    if (params.has('expectedCount')) {
+      const expected = z.string().regex(/^(0|[1-9]\d*)$/).parse(params.get('expectedCount'))
+      check(expected === String(count), 409, 'New tasks passed review. Check the updated preview and download again.')
+    }
+    response.writeHead(200, {
+      'Content-Type': format === 'json' ? 'application/json; charset=utf-8' : 'application/x-ndjson; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${project.id}-approved.${format}"`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    })
+    return pipeline(encodeAnnotations(records, format), response)
+  }
 
   check(request.method === 'POST', 405, 'Expected POST.')
   if (suffix === '/items') {
     check(role === 'admin', 403, 'Only admins can import items.')
-    store.importSources(user.id, await readImport(request, project), 'append')
+    return { ok: true, ...store.importSources(user.id, await readImport(request, project), 'append') }
   } else {
     const taskRoute = /^\/tasks\/([^/]+)\/(assign|draft|submit|review)$/.exec(suffix)
     check(taskRoute, 404, 'Unknown task action.')
@@ -80,12 +107,13 @@ async function api(request: IncomingMessage, path: string) {
         const { workerId } = z.strictObject({ workerId: workerSchema(project) }).parse(body)
         assign(task, workerId)
       } else if (action === 'submit' || action === 'draft') {
-        const { annotation } = z.strictObject({ annotation: annotationSchema(project, action) }).parse(body)
-        if (action === 'draft') saveDraft(task, user.id, annotation)
-        else submit(task, user.id, annotation)
+        const { annotation, expected } = z.strictObject({
+          annotation: annotationSchema(project, action), expected: editVersion.optional(),
+        }).parse(body)
+        if (action === 'draft') saveDraft(task, user.id, annotation, expected)
+        else submit(task, user.id, annotation, expected)
       } else {
-        const { decision, comment } = reviewSchema.parse(body)
-        review(task, user.id, decision, comment)
+        review(task, user.id, reviewRequestSchema(project).parse(body))
       }
     })
   }
@@ -101,8 +129,10 @@ const server = createServer(async (request, response) => {
   try {
     const path = decodeURIComponent((request.url ?? '/').split('?')[0])
     check(path.startsWith('/') && !path.includes('\0'), 400, 'Invalid request path.')
-    if (path === '/api' || path.startsWith('/api/')) json(response, 200, await api(request, path))
-    else if (path.startsWith('/uploads/')) serveUpload(request, response, path, store)
+    if (path === '/api' || path.startsWith('/api/')) {
+      const result = await api(request, response, path)
+      if (!response.headersSent) json(response, 200, result)
+    } else if (path.startsWith('/uploads/')) serveUpload(request, response, path, store)
     else await serveStatic(request, response, path)
   } catch (error) {
     if (response.headersSent || response.destroyed) return response.destroy()

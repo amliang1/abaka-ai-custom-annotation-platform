@@ -8,6 +8,7 @@ import { check, RequestError } from './errors.ts'
 export type Upload = Awaited<ReturnType<typeof readMedia>> & { pages?: number }
 
 const datasetName = z.string().trim().min(1).max(160)
+const includeDuplicates = (form: FormData) => z.enum(['true', 'false']).parse(form.get('includeDuplicates') ?? 'false') === 'true'
 const reference = z.strictObject({ datasetId: z.uuid(), version: z.int().positive() })
 const selection = reference.extend({
   indices: z.array(z.int().nonnegative()).min(1).max(maxItems)
@@ -99,7 +100,7 @@ async function readSources(form: FormData, file: SourceConfig, required: boolean
 
 export async function readImport(request: IncomingMessage, existing?: ProjectDefinition) {
   const json = !existing && request.headers['content-type']?.startsWith('application/json')
-  const form = json ? new FormData() : await readForm(request, ['project', 'dataset', 'media', 'datasetName', 'library'])
+  const form = json ? new FormData() : await readForm(request, ['project', 'dataset', 'media', 'datasetName', 'library', 'includeDuplicates'])
   check(form.has('project') === !(existing || json), 422, 'Provide project settings only when creating a project.')
   const file: ProjectFile = existing ? { ...existing, items: [] }
     : parseProject(json ? await readBody(request) : parseJson(String(form.get('project'))), 'import')
@@ -107,20 +108,20 @@ export async function readImport(request: IncomingMessage, existing?: ProjectDef
   if (form.has('library')) {
     check(!form.has('dataset') && !form.has('media') && !form.has('datasetName'), 422, 'Choose a library version or upload a new dataset, not both.')
     const library = selection.parse(parseJson(String(form.get('library'))))
-    return { file, library, uploads: [] }
+    return { file, library, uploads: [], includeDuplicates: includeDuplicates(form) }
   }
   const name = form.has('datasetName') ? datasetName.parse(form.get('datasetName')) : undefined
   const { items, uploads } = await readSources(form, file, !!existing || !!name)
   file.items = items
-  return { file, name, uploads }
+  return { file, name, uploads, includeDuplicates: includeDuplicates(form) }
 }
 
 export async function readPublication(request: IncomingMessage) {
-  const form = await readForm(request, ['config', 'datasetName', 'base', 'dataset', 'media'])
+  const form = await readForm(request, ['config', 'datasetName', 'base', 'dataset', 'media', 'includeDuplicates'])
   const config = datasetConfig.parse(parseJson(String(form.get('config'))))
   check(form.has('base') !== form.has('datasetName'), 422, 'Provide a dataset name or a base version.')
   const target = form.has('base') ? { base: reference.parse(parseJson(String(form.get('base')))) }
     : { name: datasetName.parse(form.get('datasetName')) }
   const { items, uploads } = await readSources(form, config, true)
-  return { ...target, file: { ...config, items }, uploads }
+  return { ...target, file: { ...config, items }, uploads, includeDuplicates: includeDuplicates(form) }
 }

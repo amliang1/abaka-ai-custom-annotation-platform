@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite'
 import { maxItems, sourceType } from '../shared/imports.ts'
+import { projectPage, sameDocument } from '../shared/duplicates.ts'
 import { itemSchema } from '../shared/projects.ts'
 import type { DatasetPin, DatasetRef, DatasetSelection, DatasetSummary, DatasetVersion, Item, ProjectDefinition, SourceConfig } from '../shared/types.ts'
 import { check } from './errors.ts'
+import { bundledMedia } from './bundledMedia.ts'
 
 export type Sources = SourceConfig & { items: Item[] }
 
@@ -80,13 +82,14 @@ export function datasetStore(db: DatabaseSync) {
 
   function select(userId: string, ref: DatasetSelection, project: ProjectDefinition) {
     const dataset = get(userId, ref)
-    check(sourceType(dataset) === sourceType(project) && dataset.pdf?.file === project.pdf?.file, 422, 'Choose a matching source type and PDF document.')
+    check(sourceType(dataset) === sourceType(project) && (!project.pdf || (dataset.pdf &&
+      sameDocument(project.pdf.file, dataset.pdf.file, bundledMedia))), 422, 'Choose a matching source type and PDF document.')
     const rows = ref.indices ? ref.indices.map(index => dataset.items[index]) : dataset.items
     check(rows.length <= maxItems, 422, `Select at most ${maxItems} items at a time.`)
     const schema = itemSchema(project)
     return rows.map(row => {
       check(row, 422, 'Selected row outside the dataset.')
-      return schema.parse(row)
+      return schema.parse(project.pdf ? projectPage(row, project.pdf.file) : row)
     })
   }
 

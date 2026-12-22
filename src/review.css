@@ -1,0 +1,81 @@
+.task-content { display: contents; }
+.review-layout { display: flex; flex: 1; min-width: 0; min-height: 0; }
+@media (min-width: 761px) {
+  /* Expanded feedback and an unsent review can otherwise squeeze the form out of view. */
+  .workbench[data-structured=true] .task-panel { overflow-y: auto; }
+  .workbench[data-structured=true] .task-panel > :is(.feedback, .unsent-review) { flex-shrink: 0; }
+  .review-layout { min-height: clamp(340px, 60dvh, 430px); }
+}
+.structured-review {
+  display: flex; flex-direction: column; flex: 0 0 clamp(316px, 25vw, 370px);
+  min-width: 0; background: white; border-left: 1px solid var(--line);
+  font-size: 13px; overflow-wrap: anywhere;
+}
+.structured-review header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 17px 18px 12px; }
+.structured-review header span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.review-scroll { overflow: auto; padding: 0 18px 18px; flex: 1; }
+.rubric { container: rubric / inline-size; font-size: 13px; }
+.review-check { padding: 0 0 14px; border: none; min-width: 0; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.review-check legend { width: 100%; padding: 0; font-size: 13px; font-weight: 500; }
+.review-check legend span {
+  display: inline-block; min-width: 20px; margin-right: 7px; padding: 0 4px; text-align: center;
+  font-size: 12px; line-height: 20px; color: var(--muted); border-radius: 5px; background: var(--canvas);
+}
+.mark-row { display: flex; gap: 6px; align-items: center; margin-top: 9px; }
+.mark-row .choices { flex: 1; gap: 5px; }
+.rubric .mark-row label { display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 33px; min-width: 0; padding: 4px; font-size: 12px; white-space: nowrap; color: var(--muted); }
+@container rubric (max-width: 225px) {
+  .mark-row label svg { display: none; }
+}
+[data-mark=pass], .review-suggestion[data-decision=pass] { --mark-ink: #096346; --mark-fill: #e6f7ef; --mark-line: #69b799; }
+[data-mark=fail], .review-suggestion[data-decision=fail] { --mark-ink: #96351f; --mark-fill: #fff0ea; --mark-line: #e19680; }
+[data-mark=na] { --mark-ink: #354253; --mark-fill: #e9edf4; --mark-line: #97a4b5; }
+.mark-row label:has(:checked) { color: var(--mark-ink); background: var(--mark-fill); border-color: var(--mark-line); font-weight: 650; }
+.mark-row button[aria-expanded=true], .mark-row button[data-filled=true] { color: var(--primary); background: var(--selected); }
+.rubric-preview small { display: block; margin: 4px 0 14px; }
+.rubric textarea, .structured-review textarea { width: 100%; margin-top: 7px; font-size: 13px; font-weight: 400; max-height: 220px; }
+.review-suggestion {
+  display: flex; align-items: center; gap: 6px; padding: 10px; border-radius: 7px;
+  background: var(--mark-fill, var(--canvas)); color: var(--mark-ink, var(--muted)); font-size: 12px; font-weight: 550;
+}
+.override-choice { display: flex; align-items: center; gap: 7px; cursor: pointer; margin-top: 10px; }
+.override-choice input { margin: 0; accent-color: var(--primary); width: 15px; height: 15px; }
+.review-text { display: block; margin-top: 16px; font-weight: 600; }
+.structured-review :is(.feedback, .task-error) { padding: 10px 18px; }
+.structured-review footer { padding: 12px 18px; border-top: 1px solid var(--line); }
+.structured-review footer p { margin-bottom: 7px; font-size: 12px; color: var(--muted); text-align: center; }
+.structured-review footer button { width: 100%; min-height: 38px; }
+
+.submission-history.btn { padding: 0 6px; min-height: 29px; margin-right: -7px; color: var(--primary); font-variant-numeric: tabular-nums; }
+.submission-history span, .review-outcome strong { color: #864511; background: #fff0d8; font-weight: 550; padding: 2px 6px; font-size: 12px; border-radius: 5px; }
+dialog.task-history { width: min(580px, 94vw); }
+.history-list article + article { padding-top: 20px; border-top: 1px solid var(--line); }
+.history-list p, .review-reason, .criterion-note { white-space: pre-wrap; }
+.feedback details { margin-top: 4px; }
+.feedback:has(details[open]) { max-height: min(36dvh, 320px); }
+.feedback summary { font-weight: 600; width: fit-content; }
+.review-results { margin-top: 10px; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+.review-outcome { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--muted); font-weight: 500; }
+.review-reason { margin-top: 8px; }
+.review-reason b { font-weight: 600; margin-right: 5px; }
+.review-results ol { margin: 10px 0 0; padding: 0; list-style: none; }
+.review-results li { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: start; gap: 10px; }
+.review-results li + li { margin-top: 9px; }
+.review-results [data-mark] { padding: 1px 4px; color: var(--mark-ink); background: var(--mark-fill); text-align: center; border-radius: 5px; font-size: 12px; font-weight: 600; }
+.criterion-note { margin-top: 3px; color: var(--muted); }
+
+@media (max-width: 1310px) {
+  .workbench[data-structured=true] { flex-direction: column; }
+  .workbench[data-structured=true] .queue { display: none; }
+  .workbench[data-structured=true] .compact-queue { display: flex; }
+}
+@media (min-width: 761px) and (max-width: 970px) {
+  .review-layout .text-work { display: block; overflow: auto; }
+  .review-layout .form-fields { border: 0; }
+}
+@media (max-width: 760px) {
+  .review-layout { flex-direction: column; }
+  .structured-review { flex: auto; border-left: 0; border-top: 1px solid var(--line); }
+  .review-scroll { overflow: visible; }
+  .rubric .mark-row label, .mark-row button { min-height: 38px; }
+}

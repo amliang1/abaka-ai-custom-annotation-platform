@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Download } from 'lucide-react'
 import type { ProjectDefinition } from '../shared/types.ts'
 import { api, messageOf } from './api.ts'
+import { download } from './download.ts'
 import { Dialog } from './ui.tsx'
 
 interface Props {
@@ -21,11 +22,7 @@ export function ExportProject({ userId, project, close }: Props) {
     setBusy(true)
     try {
       const file = await api.exportProject(userId, project.id, includeItems)
-      const link = document.createElement('a')
-      link.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }))
-      link.download = `${project.id}.json`
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+      download(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }), `${project.id}.json`)
       close()
     } catch (problem) {
       setError(messageOf(problem))

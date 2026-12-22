@@ -16,6 +16,8 @@ The ZIP does not include the exam. On the first build, [the setup script](script
 
 After installation, `npm start` rebuilds and starts; `npm run serve` restarts the server without rebuilding. `npm run build` checks types and creates `dist/`. To use a different port or a fresh database without deleting existing work, run `PORT=3100 DB_PATH=data/walkthrough.sqlite npm start` in a POSIX shell.
 
+After installation, run `npm test` to check project previews, annotation validation, duplicate imports, dataset versioning, access rules, structured reviews, concurrent decisions and approved exports. The tests use in-memory SQLite databases and leave the demo queue untouched.
+
 ## Walk through the three projects
 
 The header has two pickers. The **project name** lists accessible projects and your role in each. **Your name** switches the mock identity. **Project brief** shows the instructions, review criteria and loaded definition without its seed items. Open a second tab for a different role and use Refresh workspace to pick up other people's changes.
@@ -36,15 +38,32 @@ Alex Morgan administers every demo. Sam Rivera is a second worker. A fresh datab
 
 **Full lifecycle, repeatable in each project:**
 
-1. As Alex, choose **Add items → Import dataset → Download example**. Upload the downloaded JSON and choose **Create 1 task**. The example matches the current project. Alternatively, start with #006.
+1. As Alex, choose **Add items → Import dataset → Download example**. Upload the downloaded JSON. The SAT and audio examples already appear in their queues, so check **Include duplicates** to create a fresh task for the same source. Choose **Create 1 task**. Alternatively, start with #006.
 2. Use **Assign worker** on the new row. Switch to that worker and select the task. Draw boxes, enter at least two nonoverlapping speaker turns, or fill the three rubric controls. Submit for review.
 3. Switch to the reviewer, find the same task number, inspect the read-only work and enter a comment. Choose **Return for rework**. The review queue now excludes that task.
 4. Switch back to the original worker. Select the returned task, correct the preserved annotation and resubmit. As the reviewer, use **History** to compare the submitted JSON, add a comment and choose **Pass**.
 5. As Alex, check progress and pass rate. Progress counts completed tasks out of all tasks. Pass rate counts passes out of **all review decisions**, so a return followed by a pass contributes one pass and two decisions. A dash means no decisions yet.
+6. Choose **Export annotations** in Task management. Open **Preview first record**, then download the approved work as JSON or JSONL. On a fresh demo, the only approved task in each project is #005.
+
+**Try a review conflict.** Open **Response quality** task #004 as Jordan in two tabs. Return it in the first tab. As Maya, revise the rationale and resubmit. Try to pass the original submission with a comment in the second tab. The server rejects the outdated decision. Choose **Refresh review queue** to inspect the new submission. The old comment stays in that tab as a private reference, separate from the empty review field. For structured reviews the reference also keeps the marks, notes, suggested and attempted decisions, and any override reason. If someone already decided the task, it leaves the queue. Switching projects or users, or reloading the page, clears the reference.
 
 **Save draft** (⌘S or Ctrl+S) saves incomplete work to SQLite without submitting, changing status or adding a history entry. Only the assigned worker sees the draft. Reopening the project resumes the latest saved draft; look for **Draft** in the queue to find others. Edits after saving are not autosaved. A successful submission clears the draft. This also works on returned tasks.
 
-**Drawing boxes.** Click a class or press its number key, then drag on the canvas to draw a new box. This never relabels a selected box. To relabel, use its **Class** dropdown. **B** enters draw mode, **V** selects, and **Enter** on the drawing canvas creates a centered box. Arrows move a selected box, Shift+arrows resize it, Delete removes it, and **0** fits the image.
+If the same task is open in two worker tabs, a newer draft or submission blocks a stale save or submission. Unsaved edits stay visible in the older tab. Preserve any changes you want to keep before choosing **Refresh workspace**. Canceling the confirmation keeps those edits on screen.
+
+**Drawing boxes.** Click a class or press its number key, then drag on the canvas to draw a new box. This never relabels a selected box. To relabel, use its **Class** dropdown. **B** enters draw mode, **V** selects, and **Enter** on the drawing canvas creates a centered box. To select an existing region by keyboard, Tab to its box or row and press Enter. With focus on the canvas or the selected region, arrows move it, Shift+arrows resize it and Delete removes it. **0** fits the image.
+
+## Export approved annotations
+
+As a project admin, open **Task management → Export annotations**. The count covers the whole project, even if the task table has a filter. Choose **JSON** for a readable array or **JSONL** for one record per line. The download button becomes available after the first pass. If another task passes while the dialog is open, the app refreshes the preview and asks you to confirm the new set by clicking Download again.
+
+Each record in `<project-id>-approved.json` or `.jsonl` contains the final accepted annotation keyed by field ID. It preserves grouped PDF regions, ordinary image boxes and audio turns. Text is included verbatim. Media references retain their path or URL and any PDF page number. Media bytes stay in the original storage.
+
+- `projectId` and `taskId` identify the work. Records are ordered by the one-based `taskNumber`.
+- `dataset.id`, `dataset.version` and the zero-based `dataset.rowIndex` identify the source in the pinned dataset version. Two tasks can point to the same row.
+- `review` includes the mode, decision, recommendation, override flag, one-based attempt number and time of approval. A simple review has a null recommendation.
+
+Drafts, prior attempts, worker and reviewer identities, review comments, individual marks, notes and override reasons stay out of the file. The source and annotation themselves may contain sensitive text. **Export project** in the project picker downloads a reusable definition separately.
 
 ## Add source data
 
@@ -56,9 +75,13 @@ Admins use **Items** in the builder or **Add items** in an existing project. All
 
 Saving a new upload or import adds the selected rows to the library as version 1 for that project's admins. To prepare a dataset independently, open **Dataset library → New dataset** in the header. Only its creator can access it in the library. Choose **New version** to upload a complete replacement. Existing tasks stay on their original version.
 
-For an original booklet, choose **Image → Use pages from one PDF** in Details, then upload the PDF in **Items**. Choose the pages that should become tasks. A new upload allows all pages in the document; deselecting pages only changes the initial queue. In an existing PDF project, upload the same document or import a dataset of allowed pages. For example, a JSON file containing `[{"title":"Q1–3 · Math module 1","page":34}]` imports page 34 of the configured SAT booklet. Use the PDF index, not the printed page number. Full `source` references such as `/booklets/sat-practice-test-5-digital.pdf#page=34` also work. The SAT project does not accept processed TestFit records, cropped images or answer keys.
+**Duplicate imports.** The preview skips sources already in the destination project and keeps the first selected copy of each new source. The row labels show which ones match. Uncheck the first copy to keep a later one instead. To assign the same input twice, check **Include duplicates** and leave only the desired rows selected. The override resets for the next import. An all-duplicate batch creates nothing by default.
 
-Check the selected rows before creating tasks. Nothing uploads to the server until confirmation. An invalid batch creates no partial tasks or media. The limit is 5,000 rows, 2 MiB per dataset and for the selected rows as JSON, and 32 MiB of media per request. Text becomes task content; SQLite stores each distinct uploaded media file once. Reusing the file can still create new tasks.
+Titles and filenames do not affect matching. Text must match exactly, including case and whitespace. Uploaded media match by file contents, PDF pages by document and page number, and external media by exact URL. Separate projects can reuse the same sources freely. A new library version checks only its own rows, so it can retain sources from earlier versions.
+
+For an original booklet, choose **Image → Use pages from one PDF** in Details, then upload the PDF in **Items**. Choose the pages that should become tasks. A new upload allows all pages in the document; deselecting pages only changes the initial queue. In an existing PDF project, upload the same document or import a dataset of allowed pages. For example, a JSON file containing `[{"title":"Q1–3 · Math module 1","page":34}]` imports page 34 of the configured SAT booklet. Use the PDF index, not the printed page number. Full `source` references such as `/booklets/sat-practice-test-5-digital.pdf#page=34` also work. The SAT project does not accept preprocessed question records, cropped images or answer keys.
+
+Check the selected rows before creating tasks. Nothing uploads to the server until confirmation. An invalid batch creates no partial tasks or media. The limit is 5,000 rows, 2 MiB per dataset and for the selected rows as JSON, and 32 MiB of media per request. SQLite stores the text as task content and each distinct uploaded media file once, even when several tasks use it.
 
 ## Create project four
 
@@ -68,7 +91,11 @@ Switch to **Alex Morgan** and open the project picker in the header. **New proje
 
 1. Choose **Import project → Load JSON file** and select [ticket-triage.json](examples/ticket-triage.json). This stages the two source items separately from the editable settings.
 2. Switch to **Visual → Fields** and change the Destination label to `Destination team`. Switch back to **JSON** to see the updated label and unchanged field ID, `team`.
-3. Choose **Create project**. Assign one of the two tickets to Maya. She can label the first ticket `{"team":"Billing","evidence":"billed twice"}`. Jordan reviews against the two routing checks. No code changes or restart are needed.
+3. Choose **Test project**. On **Duplicate receipt**, select **Billing** and click **Validate annotation**. The editor asks for a supporting phrase. Enter `billed twice` and validate again. **Annotation JSON** shows `{"evidence":"billed twice","team":"Billing"}`. The display label changed and the output key stayed `team`.
+4. Choose **Back to builder → Visual → Review**. Ticket triage uses **Structured** review. In the reviewer preview, mark the first check **Pass** and the second **Fail**. The suggestion changes to **Return for rework**. Try **Override and pass** to see the reason field. Practice reviews stay in the browser.
+5. Choose **Create project**. Both tickets start unassigned with empty histories. Assign the first to Maya. As Maya, choose **Billing**, enter `duplicate charge` and submit. As Jordan, mark the first check **Pass** and the second **Fail**. Use the note icon on the second check to ask for the exact quote. Add a decision comment and return the task.
+6. As Maya, open **Review details** and replace the paraphrase with `billed twice`. Resubmit. As Jordan, mark both checks **Pass**, comment and pass the task. As Alex, open the submission count to see both attempts.
+7. As Alex, choose **Export annotations → Preview first record**. Verify that `annotation` contains `{"team":"Billing","evidence":"billed twice"}` and `review.attempt` is 2. The original paraphrase stays in the task's history.
 
 **Build a project from scratch:**
 
@@ -76,11 +103,23 @@ Switch to **Alex Morgan** and open the project picker in the header. **New proje
 2. In **Fields**, choose **Add choice**. Set the label to `Urgent?`, the ID to `urgent` and keep the Yes/No options. In **Review**, add `Does the message include a same-day deadline?` as a review check.
 3. In **Team**, set Maya to Worker and Jordan to Reviewer. In **Items**, upload a `.txt` file containing `Please reply by 5 pm today.` Choose **Create project**. The new queue contains one unassigned task. Skip **Items** to start with an empty queue instead.
 
-The preview shows instructions, sample input and read-only form controls. For media, it shows the source reference and label settings rather than loading the asset. **Review** also previews the checklist. Switching modes never saves the draft. If JSON is malformed or has an unsupported structure, the editor keeps the text for correction. **Create project** validates and saves the definition and items together.
+**Choose a review mode.** In **Visual → Review**, add the checks and select the mode. Every decision needs an overall comment.
+
+- **Simple** is the default when `review.mode` is missing or set to `"simple"`. The checklist guides the reviewer, who chooses **Pass** or **Return for rework**. The three seeded projects use this mode.
+- **Structured** sets `review.mode` to `"structured"`. Mark every criterion **Pass**, **Fail** or **N/A** and optionally add a note beside it. At least one criterion must apply. Any **Fail** suggests rework. Otherwise the suggestion is **Pass**.
+- To choose the opposite outcome, check **Override** and enter a separate reason. The reviewer explicitly submits the final decision. Changing marks in a way that changes the suggestion clears the override. Workers and admins can see the marks, notes, suggestion, final decision and reason in task history. Only the final decision affects the task and its metrics.
+
+**Test before creating.** The builder previews fields and sources. In **Review**, try the structured controls without creating tasks. Changing the criteria or preview source, switching modes or leaving the Review tab clears the practice marks. From Visual or JSON, choose **Test project** to try the worker editor on any selected item. You need valid fields and at least one source. You can finish the project name, ID, instructions, team and review checks later.
+
+- Choose **Source** to switch examples, draw regions, transcribe a clip or complete the form. Each row keeps its own practice annotation until you leave the test. **Reset item** clears only the current example.
+- Open **Annotation JSON** at any time to inspect the current values. **Validate annotation** runs the worker submission checks and opens the output on success. Use **Copy JSON** to copy the annotation.
+- **Back to builder** keeps the draft settings and staged files and discards all test annotations. Testing creates no tasks, uploads, datasets or submissions. New files stay in the browser. Existing media paths and HTTPS URLs load as they would for a worker.
+
+Switching modes never saves the draft. If JSON is malformed or has an unsupported structure, the editor keeps the text for correction. **Create project** validates and saves the definition and items together.
 
 **Change a definition.** Saved definitions are immutable, including fields, roles, instructions and review checks. You can still add items, assign work and review submissions. To change the setup, open the project as an admin and choose **Duplicate project** in the project picker. Edit the proposed name, ID or other settings in Visual or JSON. The copy starts empty. To reuse the original inputs, choose **Items → Import dataset → Import original dataset** before adding any other items. **Create project** saves the copy with fresh unassigned tasks. Cancel to leave the database untouched.
 
-**Export a project.** Choose **Export project** in the project picker. The JSON includes instructions, member roles, fields, review criteria and any PDF configuration. Check **Include source items** to include current item titles and source text or media paths. Media files, assignments, attempts and review history are never exported. When importing into the same database, change `id` in the import dialog before creating the copy. Existing IDs are rejected, not overwritten.
+**Export a project.** Choose **Export project** in the project picker. The JSON includes instructions, member roles, fields, review mode, criteria and any PDF configuration. Check **Include source items** to include current item titles and source text or media paths. This definition file excludes media bytes, assignments, attempts and review history. When importing into the same database, change `id` in the import dialog before creating the copy. Existing IDs are rejected.
 
 To build your own definition, use a unique URL-safe `id`, a `name`, `instructions`, a `modality`, `members` with all three roles from [the user list](shared/users.ts), `review.checks` and `fields`. Include the importing user as an admin. Each field requires a unique `id` and a `label`; `help` is optional. Field IDs are the exact output keys. The JSON editor changes settings only. Load a project file to include its optional `items`, or import them separately in **Items**. Project files and settings are limited to 2 MiB each.
 
@@ -107,6 +146,8 @@ Each item is `{title, source}`. An empty database loads `projects/*.json` once, 
 - [Project builder](src/builder/ProjectBuilder.tsx) and [HTTP entry point](server/index.ts) share the [project schema](shared/projects.ts). The server checks user roles and validates every creation request independently.
 - [Seed loader](server/projects.ts) reads the demo definitions. [The store](server/store.ts) scopes queries by membership, persists attempt history and wraps mutations in SQLite transactions. [Annotation validation](shared/validation.ts) runs on both client and server.
 - [Annotation view](src/AnnotationView.tsx) renders the fields. [Workbench](src/Workbench.tsx) shares the queue, history and submission flow. [Admin](src/Admin.tsx) handles import, assignment and derived metrics.
+- [Rubric](src/Rubric.tsx) provides the same controls for builder practice and live reviews. [Review panel](src/ReviewPanel.tsx) sends decisions for the current attempt. [Task history](src/TaskHistory.tsx) shows previous decisions across roles.
+- [Export annotations](src/ExportAnnotations.tsx) previews the first approval. The [server exporter](server/annotations.ts) resolves each task's dataset row and streams the approved records.
 - [One-page overview](Abaka-AI-overview.pdf) explains the design and scaling trade-offs. [Design spec](DESIGN.md) records the project scope and acceptance checks.
 
 This is a single-process local demo. The user picker and `X-User-Id` header simulate identity; do not expose them as production authentication. The browser checks clip duration when metadata is available; the server checks turn ordering and shape, not media contents. The bundled clips were synthesized with eSpeak NG. [The optional script](scripts/generate-audio.py) documents their source and can regenerate them; changing voices or versions can change timing.

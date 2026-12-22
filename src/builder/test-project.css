@@ -1,0 +1,54 @@
+dialog.test-project { width: min(1400px, 96vw); max-width: 96vw; max-height: 96dvh; }
+.test-project .dialog-frame { display: flex; flex-direction: column; height: min(940px, 94dvh); }
+.test-project .dialog-head { gap: 14px; padding: 12px 20px; }
+.test-project .dialog-head h2 { flex: none; }
+.test-project-name { flex: 1; min-width: 0; padding-left: 14px; border-left: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.test-project .dialog-head small { color: var(--muted); }
+.test-toolbar, .test-toolbar label, .test-valid, .test-output > div { display: flex; align-items: center; gap: 8px; }
+.test-toolbar { padding: 10px 20px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.test-toolbar label { flex: 1; min-width: 0; font-weight: 550; }
+.test-toolbar label svg { color: var(--primary); }
+.test-toolbar select { max-width: min(440px, 100%); text-overflow: ellipsis; font-weight: 400; }
+.test-toolbar .btn { padding: 0 10px; }
+.test-toolbar .btn[aria-expanded=true] { color: var(--primary); background: var(--selected); }
+.test-instructions { padding: 12px 20px; font-size: 13px; max-height: 18dvh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
+.test-body { display: flex; flex: 1; min-height: 0; background: var(--canvas); }
+.test-output { display: flex; flex-direction: column; flex: 0 0 clamp(280px, 26%, 360px); min-width: 0; min-height: 0; border-left: 1px solid var(--line); }
+.test-output > div { justify-content: space-between; background: white; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.test-output .btn { padding: 0 4px; min-height: 32px; color: var(--primary); }
+.test-output pre { padding: 16px; margin: 0; overflow: auto; line-height: 1.65; border-radius: 0; }
+.test-output pre:focus-visible { outline-offset: -2px; }
+.test-project .form-error { max-height: 16dvh; overflow: auto; }
+.test-back { margin-right: auto; padding: 0 4px; }
+.test-valid { color: #15714d; font-size: 13px; font-weight: 550; margin-right: 6px; }
+
+@media (max-width: 1050px) {
+  .test-body { flex-direction: column; }
+  .test-output { flex-basis: clamp(112px, 30%, 220px); border: 0; border-top: 1px solid var(--line); }
+  .test-output > div { padding: 4px 16px; }
+  .test-output pre { padding: 10px 16px; }
+}
+@media (max-width: 760px) {
+  dialog.test-project { max-width: 100%; width: 100%; max-height: 100dvh; border-radius: 0; }
+  .test-project .dialog-frame { height: 100dvh; }
+  .test-project .dialog-head { flex-wrap: wrap; padding: 8px 14px; gap: 0 10px; }
+  .test-project .dialog-head small { order: 1; flex-basis: 100%; }
+  .test-project-name { padding-left: 10px; font-size: 13px; }
+  .test-toolbar { flex-wrap: wrap; gap: 6px; padding: 8px 14px; }
+  .test-toolbar label { flex-basis: 100%; }
+  .test-toolbar select { flex: 1; max-width: none; padding: 6px 8px; }
+  .test-toolbar .btn { flex: 1; font-size: 12px; min-height: 32px; padding: 0 4px; }
+  .test-instructions { padding: 8px 14px; }
+  .test-body .editor-slot { overflow: auto; flex: 1; min-height: 0; }
+  .test-project .dialog-actions { padding: 10px 12px; flex-wrap: wrap; gap: 8px; min-height: 0; }
+  .test-project .dialog-actions .btn { padding: 0 8px; gap: 5px; }
+  .test-valid { font-size: 12px; }
+}
+@media (max-width: 590px) {
+  .test-project .dialog-actions .btn { flex: auto; font-size: 12px; }
+  .test-project .dialog-actions .btn svg { display: none; }
+  .test-valid { order: -1; flex-basis: 100%; }
+}
+@media (max-width: 389px) {
+  .test-detail { display: none; }
+}

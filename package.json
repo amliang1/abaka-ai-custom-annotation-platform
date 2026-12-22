@@ -10,7 +10,8 @@
     "demo": "npm ci && npm start",
     "start": "npm run build && node server/index.ts",
     "build": "tsc --noEmit && node scripts/prepare-sat.ts && vite build",
-    "serve": "node server/index.ts"
+    "serve": "node server/index.ts",
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "csv-parse": "7.0.3",
@@ -25,6 +26,6 @@
     "@types/react": "19.2.15",
     "@types/react-dom": "19.2.3",
     "typescript": "5.9.3",
-    "vite": "8.3.4"
+    "vite": "8.3.7"
   }
 }

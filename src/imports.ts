@@ -1,11 +1,13 @@
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { datasetLimit, extension, extensions, maxItems, mediaLimit, mediaPath, readMedia, readText, sourceType } from '../shared/imports.ts'
-import type { DatasetRef, DatasetSelection, DatasetVersion, Item, ProjectFile, SourceConfig } from '../shared/types.ts'
+import { originalIndices, projectPage, sameDocument, selectRows } from '../shared/duplicates.ts'
+import { datasetLimit, extension, extensions, maxItems, mediaLimit, readMedia, readText, sourceType } from '../shared/imports.ts'
+import type { DatasetRef, DatasetSelection, DatasetVersion, Item, MediaAliases, ProjectFile, SourceConfig } from '../shared/types.ts'
 
 export interface Batch {
   rows: Item[]
   media: Map<string, File>
   excluded: Set<number>
+  includeDuplicates?: boolean
   name?: string
   library?: DatasetSelection & { name: string; previousPdf?: SourceConfig['pdf'] }
 }
@@ -19,13 +21,14 @@ export function libraryBatch(dataset: DatasetVersion, previousPdf?: SourceConfig
   const pages = previousPdf?.file ? new Set(previousPdf.pages) : undefined
   const indices = items.flatMap((item, index) => !pages || pages.has(Number(item.source.split('#page=')[1])) ? [index] : [])
   if (!indices.length) throw new Error('This version has no pages allowed by the project.')
-  return newBatch(indices.map(index => items[index]), {
+  const rows = indices.map(index => previousPdf?.file ? projectPage(items[index], previousPdf.file) : items[index])
+  return newBatch(rows, {
     name, datasetId, version, previousPdf, indices: indices.length === items.length ? undefined : indices,
   })
 }
 
-export function selectedItems(batch: Batch) {
-  return batch.rows.filter((_, index) => !batch.excluded.has(index))
+export function selectBatch(project: SourceConfig, batch: Batch, mediaAliases?: MediaAliases, existing?: Item[]) {
+  return selectRows(project, batch.rows, { excluded: batch.excluded, includeDuplicates: batch.includeDuplicates, mediaAliases, existing })
 }
 
 export function documentName(path: string, media: Map<string, File>) {
@@ -53,21 +56,23 @@ function sourceForm(project: SourceConfig, items: Item[], media: Map<string, Fil
   return form
 }
 
-export function importForm({ items, ...project }: ProjectFile, batch: Batch, creating = false) {
-  const { library, rows, excluded, name } = batch
+export function importForm({ items, ...project }: ProjectFile, batch: Batch, selectedIndices: number[], creating = false) {
+  const { library, rows, name } = batch
   const form = library ? new FormData() : sourceForm(project, items, batch.media)
   if (creating) form.set('project', JSON.stringify(project))
+  if (batch.includeDuplicates) form.set('includeDuplicates', 'true')
   if (library) {
     if (!items.length) throw new Error('Select at least one dataset row or clear the batch.')
     const { datasetId, version, indices } = library
-    const selected = excluded.size ? rows.flatMap((_, index) => excluded.has(index) ? [] : [indices?.[index] ?? index]) : indices
+    const selected = originalIndices(selectedIndices, rows.length, indices)
     form.set('library', JSON.stringify({ datasetId, version, indices: selected }))
   } else if (items.length && name?.trim()) form.set('datasetName', name.trim())
   return form
 }
 
-export function publicationForm(config: SourceConfig, batch: Batch, name: string, base?: DatasetRef) {
-  const form = sourceForm(config, selectedItems(batch), batch.media)
+export function publicationForm(config: SourceConfig, batch: Batch, items: Item[], name: string, base?: DatasetRef) {
+  const form = sourceForm(config, items, batch.media)
+  if (batch.includeDuplicates) form.set('includeDuplicates', 'true')
   form.set('config', JSON.stringify(config))
   if (base) form.set('base', JSON.stringify({ datasetId: base.datasetId, version: base.version }))
   else form.set('datasetName', name.trim())
@@ -90,16 +95,7 @@ async function documentPages(bytes: Uint8Array<ArrayBuffer>) {
   return Array.from({ length: pages }, (_, index) => index + 1)
 }
 
-async function checkDocument(path: string, uploaded: string) {
-  if (path === uploaded) return
-  if (!path.startsWith('/uploads/') && /^\/(?:[\w-]+\/)*[\w-]+\.pdf$/.test(path)) {
-    const response = await fetch(path, { redirect: 'error' })
-    if (response.ok && await mediaPath(new Uint8Array(await response.arrayBuffer()), 'pdf') === uploaded) return
-  }
-  throw new Error('This project uses a different PDF. Upload the original document or create a project for this one.')
-}
-
-export async function prepareFiles(files: File[], project: SourceConfig) {
+export async function prepareFiles(files: File[], project: SourceConfig, mediaAliases?: MediaAliases) {
   const type = sourceType(project)
   const media = new Map<string, File>()
   const rows: Item[] = []
@@ -117,10 +113,11 @@ export async function prepareFiles(files: File[], project: SourceConfig) {
     const { path, bytes } = await readMedia(file, project)
     if (project.pdf) {
       const pdf = { ...project.pdf }
-      if (pdf.file) await checkDocument(pdf.file, path)
-      else {
+      if (!pdf.file) {
         pdf.file = path
         pdf.pages = await documentPages(bytes)
+      } else if (!sameDocument(pdf.file, path, mediaAliases)) {
+        throw new Error('This project uses a different PDF. Upload the original document or create a project for this one.')
       }
       if (pdf.file === path) media.set(path, file)
       for (const page of pdf.pages) rows.push({ title: `Page ${page}`, source: `${pdf.file}#page=${page}` })

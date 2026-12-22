@@ -2,11 +2,16 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite'
-import type { Annotation, Decision, Item, ProjectDefinition, ProjectFile, Role, SeedItem, Task } from '../shared/types.ts'
+import { originalIndices, selectRows } from '../shared/duplicates.ts'
+import type { ReviewRequest } from '../shared/projects.ts'
+import { draftRevision, recommendReview } from '../shared/validation.ts'
+import type { Annotation, Item, ProjectDefinition, ProjectFile, Role, SeedItem, Task } from '../shared/types.ts'
 import { datasetStore, type Sources } from './datasets.ts'
+import { approvedAnnotations } from './annotations.ts'
 import type { readImport, readPublication, Upload } from './imports.ts'
 import { check } from './errors.ts'
 import { loadSeeds } from './projects.ts'
+import { bundledMedia } from './bundledMedia.ts'
 
 export function assign(task: Task, workerId: string) {
   check(task.status === 'unassigned', 409, 'Only unassigned tasks can be assigned.')
@@ -14,28 +19,37 @@ export function assign(task: Task, workerId: string) {
   task.status = 'assigned'
 }
 
-function checkEditable(task: Task, userId: string) {
+type EditVersion = { attempts: number; draft: number }
+
+function checkEditable(task: Task, userId: string, expected?: EditVersion) {
   check(task.workerId === userId, 403, 'This task is not assigned to you.')
+  if (expected) {
+    check(expected.attempts === task.attempts.length && expected.draft === draftRevision(task), 409,
+      'A newer draft or submission exists. Your changes are still here. Refresh to load the latest work.')
+  }
   check(task.status === 'assigned' || task.status === 'rework', 409, 'This task is not open for editing.')
 }
 
-export function saveDraft(task: Task, userId: string, annotation: Annotation) {
-  checkEditable(task, userId)
-  task.draft = { annotation, savedAt: new Date().toISOString() }
+export function saveDraft(task: Task, userId: string, annotation: Annotation, expected?: EditVersion) {
+  checkEditable(task, userId, expected)
+  task.draft = { annotation, savedAt: new Date().toISOString(), revision: draftRevision(task) + 1 }
 }
 
-export function submit(task: Task, userId: string, annotation: Annotation) {
-  checkEditable(task, userId)
+export function submit(task: Task, userId: string, annotation: Annotation, expected?: EditVersion) {
+  checkEditable(task, userId, expected)
   task.attempts.push({ annotation, submittedAt: new Date().toISOString(), review: null })
   delete task.draft
   task.status = 'submitted'
 }
 
-export function review(task: Task, reviewerId: string, decision: Decision, comment: string) {
+export function review(task: Task, reviewerId: string, { expectedAttempt, ...input }: ReviewRequest) {
   const attempt = task.attempts.at(-1)
-  check(task.status === 'submitted' && attempt?.review === null, 409, 'This task is not awaiting review.')
-  attempt.review = { reviewerId, decision, comment, reviewedAt: new Date().toISOString() }
-  task.status = decision === 'pass' ? 'passed' : 'rework'
+  check(task.status === 'submitted' && attempt?.review === null, 409, 'This task is no longer awaiting review.')
+  // A returned task can be submitted again while the first review is still open in another tab.
+  check(task.attempts.length === expectedAttempt, 409, 'The submission has changed. Inspect the latest version before deciding.')
+  attempt.review = { ...input, reviewerId, reviewedAt: new Date().toISOString() }
+  if (input.results) attempt.review.recommendation = recommendReview(input.results)
+  task.status = input.decision === 'pass' ? 'passed' : 'rework'
 }
 
 function decode(row: Record<string, SQLOutputValue>): Task {
@@ -99,7 +113,7 @@ export function openStore() {
       if (seed && reviewerId) {
         assign(task, seed.workerId)
         if (seed.annotation) submit(task, seed.workerId, seed.annotation)
-        if (seed.review) review(task, reviewerId, seed.review.decision, seed.review.comment)
+        if (seed.review) review(task, reviewerId, { ...seed.review, expectedAttempt: task.attempts.length })
       }
       insertTask.run(task.id, projectId, task.number, title, source, task.workerId, task.status, JSON.stringify(task.attempts))
     }
@@ -114,16 +128,18 @@ export function openStore() {
     return insert(project.id, items, reviewer)
   }
 
-  function saveUploads(file: Sources, uploads: Upload[]) {
+  function saveUploads(file: Sources, uploads: Upload[], retained: Item[]) {
     if (file.modality === 'text') return
     const paths = new Set(file.pdf ? [file.pdf.file] : file.items.map(item => item.source))
+    const needed = new Set(file.pdf && (!file.items.length || retained.length) ? [file.pdf.file] : retained.map(item => item.source))
     const save = db.prepare('INSERT INTO uploads (path, mime, bytes, pages) VALUES (?, ?, ?, ?) ON CONFLICT(path) DO NOTHING')
     for (const upload of uploads) {
       check(paths.has(upload.path), 422, 'An uploaded file is not referenced by this import.')
+      if (!needed.has(upload.path)) continue
       save.run(upload.path, upload.mime, upload.bytes, upload.pages ?? null)
     }
     const lookup = db.prepare('SELECT mime, pages FROM uploads WHERE path = ?')
-    for (const path of paths) {
+    for (const path of needed) {
       if (!path.startsWith('/uploads/')) continue
       const media = lookup.get(path)
       check(media, 422, 'This dataset references missing media. Upload the original files to this database first.')
@@ -186,19 +202,30 @@ export function openStore() {
     listDatasets: datasets.list,
     dataset: datasets.get,
     pins: datasets.pins,
+    approved(project: ProjectDefinition, userId: string) {
+      return approvedAnnotations(db, project, datasets.pins(project.id, userId))
+    },
     publishDataset(userId: string, input: Awaited<ReturnType<typeof readPublication>>) {
       return write(() => {
-        saveUploads(input.file, input.uploads)
-        return input.base ? datasets.publish(userId, input.base, input.file) : datasets.create(input.name, [userId], input.file)
+        const { file, uploads, includeDuplicates } = input
+        const { items } = selectRows(file, file.items, { includeDuplicates, mediaAliases: bundledMedia })
+        saveUploads(file, uploads, items)
+        const version = { ...file, items }
+        return input.base ? datasets.publish(userId, input.base, version) : datasets.create(input.name, [userId], version)
       })
     },
     importSources(userId: string, input: Awaited<ReturnType<typeof readImport>>, action: 'create' | 'append') {
-      write(() => {
-        const { file, uploads, library, name } = input
-        if (library) file.items = datasets.select(userId, library, file)
-        saveUploads(file, uploads)
-        const firstTask = action === 'create' ? createProject(file) : insert(file.id, file.items)
-        datasets.pin(file, firstTask, file.items, library, name)
+      return write(() => {
+        const { file, uploads, library, name, includeDuplicates } = input
+        const rows = library ? datasets.select(userId, library, file) : file.items
+        // Read current sources after BEGIN IMMEDIATE so concurrent imports cannot both win.
+        const existing = action === 'append' && !includeDuplicates ? sources(file.id) : []
+        const { items, indices } = selectRows(file, rows, { existing, includeDuplicates, mediaAliases: bundledMedia })
+        const pin = library && { ...library, indices: originalIndices(indices, rows.length, library.indices) }
+        saveUploads({ ...file, items: rows }, uploads, items)
+        const firstTask = action === 'create' ? createProject({ ...file, items }) : insert(file.id, items)
+        datasets.pin(file, firstTask, items, pin, name)
+        return { created: items.length, skipped: rows.length - items.length }
       })
     },
     mediaInfo(path: string) {

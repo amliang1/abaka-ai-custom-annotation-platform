@@ -191,7 +191,7 @@
 
 .im-section { padding: 18px 14px; }
 .im-section + .im-section { border-top: 1px solid var(--line); }
-@media (min-width: 760px) {
+@media (min-width: 761px) {
   .im-inspector { display: flex; flex-direction: column; }
   .im-palette { flex: none; max-height: 46%; overflow: auto; scrollbar-width: thin; }
   .im-regions { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
@@ -258,10 +258,23 @@
 }
 
 @container im-stage (max-width: 355px) {
+  .im-zoom { flex-wrap: wrap; max-width: 100%; }
+  .im-zoom .im-focus, .im-zoom .im-fit { padding-inline: 4px; }
+  .im-zoom .im-fit svg { display: none; }
   .im-hints { min-height: 56px; }
 }
 
-@media (max-width: 759px) {
+@media (min-width: 761px) and (max-width: 970px) {
+  .review-layout .im-editor { flex-direction: column; }
+  .review-layout .im-inspector {
+    display: grid; grid-template-columns: 43% minmax(0, 1fr); width: 100%;
+    max-height: 34%; border-left: 0; border-top: 1px solid var(--line);
+  }
+  .review-layout .im-palette { max-height: none; }
+  .review-layout .im-regions { border-top: 0; border-left: 1px solid var(--line); }
+}
+
+@media (max-width: 760px) {
   .im-editor { height: auto; flex: none; flex-direction: column; }
   .im-workspace { flex: none; grid-template-rows: auto clamp(240px, 70vw, 470px) auto; }
   .im-editor[data-pdf="true"] .im-workspace { grid-template-rows: auto clamp(390px, 110vw, 580px) auto; }

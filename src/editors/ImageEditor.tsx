@@ -49,11 +49,6 @@ function pointInImage(image: HTMLElement, clientX: number, clientY: number): Poi
   return { x: (clientX - rect.left) / rect.width, y: (clientY - rect.top) / rect.height }
 }
 
-function centerView(view: HTMLElement, image: HTMLElement, point: Point) {
-  view.scrollLeft = image.offsetLeft + image.offsetWidth * point.x - view.clientWidth / 2
-  view.scrollTop = image.offsetTop + image.offsetHeight * point.y - view.clientHeight / 2
-}
-
 export function ImageEditor(props: Props) {
   return <Workbench key={`${props.field.id}:${props.source}:${props.title}`} {...props} />
 }
@@ -73,6 +68,7 @@ function Workbench({ field, source, page, title, value: regions, onChange: chang
   const activeRow = useRef<HTMLDivElement>(null)
   const activeProblem = useRef<HTMLDivElement>(null)
   const zoomCenter = useRef<Point>({ x: 0.5, y: 0.5 })
+  const centeredScroll = useRef<Point | null>(null)
   const initialFit = useRef(!!page)
   const [area, setArea] = useState<Size>({ width: 0, height: 0 })
   const [size, setSize] = useState<Size | null>(null)
@@ -102,8 +98,8 @@ function Workbench({ field, source, page, title, value: regions, onChange: chang
   }, [])
 
   useLayoutEffect(() => {
-    centerView(viewport.current!, image.current!, zoomCenter.current)
-  }, [zoom])
+    if (scale) centerView(zoomCenter.current)
+  }, [zoom, area, scale])
 
   useLayoutEffect(() => {
     if (!initialFit.current || !scale) return
@@ -120,12 +116,38 @@ function Workbench({ field, source, page, title, value: regions, onChange: chang
     if (row.top < bounds.top) panel.scrollTop -= bounds.top - row.top + 8
   }, [selected, activeGroup])
 
+  function centerView(point: Point) {
+    const view = viewport.current!
+    const photo = image.current!
+    zoomCenter.current = point
+    view.scrollLeft = photo.offsetLeft + photo.offsetWidth * point.x - view.clientWidth / 2
+    view.scrollTop = photo.offsetTop + photo.offsetHeight * point.y - view.clientHeight / 2
+    // Keep the desired location when a narrow layout can only fit part of the pan.
+    centeredScroll.current = { x: view.scrollLeft, y: view.scrollTop }
+  }
+
+  function visibleCenter() {
+    const view = viewport.current!
+    const rect = view.getBoundingClientRect()
+    return pointInImage(image.current!, rect.left + view.clientWidth / 2, rect.top + view.clientHeight / 2)
+  }
+
+  function rememberPan() {
+    const view = viewport.current!
+    const centered = centeredScroll.current
+    if (centered && view.scrollLeft === centered.x && view.scrollTop === centered.y) return
+    // A resize may clamp the old scroll offsets before the observer updates the image.
+    if (scale && zoom > 1 && view.clientWidth === Math.round(area.width) && view.clientHeight === Math.round(area.height)) {
+      centeredScroll.current = null
+      zoomCenter.current = visibleCenter()
+    }
+  }
+
   function changeZoom(next: number) {
     if (!scale || drag) return
-    const rect = viewport.current!.getBoundingClientRect()
     zoomCenter.current = zoom <= 1 && current
       ? { x: current.x + current.width / 2, y: current.y + current.height / 2 }
-      : pointInImage(image.current!, rect.left + rect.width / 2, rect.top + rect.height / 2)
+      : visibleCenter()
     setZoom(clamp(next, 0.5, 4))
   }
 
@@ -144,7 +166,7 @@ function Workbench({ field, source, page, title, value: regions, onChange: chang
       zoomCenter.current = { x: (left + right) / 2, y: (top + bottom) / 2 }
     }
     const next = clamp(Math.floor(target * 4) / 4, 1, 4)
-    if (next === zoom) centerView(viewport.current!, image.current!, zoomCenter.current)
+    if (next === zoom) centerView(zoomCenter.current)
     else setZoom(next)
   }
 
@@ -156,7 +178,7 @@ function Workbench({ field, source, page, title, value: regions, onChange: chang
     const box = groups[groupIndex].boxes[index]
     setNewLabel(box.label)
     if (reveal && zoom > 1) {
-      centerView(viewport.current!, image.current!, { x: box.x + box.width / 2, y: box.y + box.height / 2 })
+      centerView({ x: box.x + box.width / 2, y: box.y + box.height / 2 })
     }
   }
 
@@ -198,6 +220,8 @@ function Workbench({ field, source, page, title, value: regions, onChange: chang
     setDrawing(!readOnly && !group.boxes.length)
     setNewLabel(field.requiredClasses?.[0] ?? field.classes[0])
     if (group.boxes.length) focusPage(group.boxes)
+    // The group button is replaced by a number field when it becomes active.
+    viewport.current?.focus({ preventScroll: true })
   }
 
   function addProblem() {
@@ -208,7 +232,6 @@ function Workbench({ field, source, page, title, value: regions, onChange: chang
     const next = { number, boxes: [] }
     changeRegions([...groups, next])
     activateProblem(groups.length, next)
-    viewport.current?.focus({ preventScroll: true })
   }
 
   function removeProblem() {
@@ -227,6 +250,7 @@ function Workbench({ field, source, page, title, value: regions, onChange: chang
       .with(target, { ...destination, boxes }))
     setActiveGroup(target)
     setSelected(boxes.length - 1)
+    viewport.current?.focus({ preventScroll: true })
   }
 
   function begin(event: PointerEvent<HTMLDivElement>) {
@@ -285,7 +309,8 @@ function Workbench({ field, source, page, title, value: regions, onChange: chang
     const key = event.key.toLowerCase()
     if (key === 'escape') {
       if (drag) cancel()
-      else select(null)
+      else if (draw || selected !== null) select(null)
+      else return
     } else if (drag || !scale) return
     else if (key === '+' || key === '=') changeZoom(zoom + 0.25)
     else if (key === '-') changeZoom(zoom - 0.25)
@@ -299,19 +324,21 @@ function Workbench({ field, source, page, title, value: regions, onChange: chang
       const center = pointInImage(image.current!, rect.left + rect.width / 2, rect.top + rect.height / 2)
       const extent = 0.2 / zoom
       add({ label, x: clamp(center.x - extent / 2, 0, 1 - extent), y: clamp(center.y - extent / 2, 0, 1 - extent), width: extent, height: extent })
-    } else if (key === 'delete' || key === 'backspace') {
+    } else if (selected !== null && current && size) {
+      // Tab moves focus without selecting a region. Never mutate a different
+      // region while a toolbar control or another row has keyboard focus.
       const focused = (event.target as HTMLElement).closest<HTMLElement>('[data-box]')
+      if (event.target !== viewport.current && Number(focused?.dataset.box) !== selected) return
       if (focused?.dataset.group !== undefined && Number(focused.dataset.group) !== activeGroup) return
-      const index = focused ? Number(focused.dataset.box) : selected
-      if (index === null || event.repeat) return
-      remove(index)
-    } else if (selected === null || !current || !size) return
-    else if (key.startsWith('arrow')) {
-      const delta = {
-        x: (Number(key === 'arrowright') - Number(key === 'arrowleft')) / size.width,
-        y: (Number(key === 'arrowdown') - Number(key === 'arrowup')) / size.height,
-      }
-      replace(selected, transform(current, event.shiftKey ? 'se' : 'move', delta, minimum))
+      if (key === 'delete' || key === 'backspace') {
+        if (!event.repeat) remove(selected)
+      } else if (key.startsWith('arrow')) {
+        const delta = {
+          x: (Number(key === 'arrowright') - Number(key === 'arrowleft')) / size.width,
+          y: (Number(key === 'arrowdown') - Number(key === 'arrowup')) / size.height,
+        }
+        replace(selected, transform(current, event.shiftKey ? 'se' : 'move', delta, minimum))
+      } else return
     } else return
     event.preventDefault()
     event.stopPropagation()
@@ -378,6 +405,7 @@ function Workbench({ field, source, page, title, value: regions, onChange: chang
         </div>
         <div
           ref={viewport} className="im-viewport" role="group" aria-label="Image canvas" tabIndex={0}
+          onScroll={rememberPan}
           data-tool={draw ? 'draw' : readOnly ? 'inspect' : 'select'} data-zoomed={zoom > 1} data-panning={drag?.operation === 'pan'}
           onPointerDown={begin} onPointerMove={event => update(event)} onPointerUp={event => update(event, true)}
           onLostPointerCapture={cancel} onPointerCancel={cancel}

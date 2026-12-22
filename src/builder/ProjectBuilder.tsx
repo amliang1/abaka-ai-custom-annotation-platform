@@ -1,17 +1,19 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, Code2, Eye, FilePlus2, PanelsTopLeft, Plus } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArrowRight, Code2, Eye, FilePlus2, PanelsTopLeft, Play, Plus } from 'lucide-react'
 import { ZodError } from 'zod'
 import { sourceType } from '../../shared/imports.ts'
 import { groupsByProblem, pdfPage } from '../../shared/pdf.ts'
 import { parseProject } from '../../shared/projects.ts'
-import type { DatasetPin, DatasetVersion, Item, ProjectDefinition, ProjectFile, User } from '../../shared/types.ts'
+import type { DatasetPin, DatasetVersion, Item, MediaAliases, ProjectDefinition, ProjectFile, User } from '../../shared/types.ts'
+import { emptyRubric, reviewModes, Rubric } from '../Rubric.tsx'
 import { FormControl } from '../AnnotationView.tsx'
 import { api, messageOf } from '../api.ts'
-import { documentName, importForm, libraryBatch, newBatch, selectedItems, type Batch } from '../imports.ts'
-import { SourceInputs } from '../SourceInputs.tsx'
+import { documentName, importForm, libraryBatch, newBatch, selectBatch } from '../imports.ts'
+import { DuplicateOptions, SourceInputs } from '../SourceInputs.tsx'
 import { Dialog, JsonFile, ModalityIcon } from '../ui.tsx'
 import { Entries, Fields, newField } from './Fields.tsx'
 import { Details, Team } from './Settings.tsx'
+import { TestProject } from './TestProject.tsx'
 import './builder.css'
 
 const sections = ['Details', 'Fields', 'Review', 'Team', 'Items'] as const
@@ -30,9 +32,9 @@ function describe(error: unknown, visual = false) {
   const { path, message } = error.issues[0]
   if (visual) {
     const [key, index, property, entry] = path
-    if (key === 'review') return `Review checklist: ${message}`
+    if (key === 'review') return `Review ${index === 'mode' ? 'mode' : 'checklist'}: ${message}`
     if (key === 'members') return `Team members: ${message}`
-    if (key === 'items') return `Item ${Number(index) + 1} ${property === 'title' ? 'title' : 'source'}: ${message}`
+    if (key === 'items') return index === undefined ? message : `Item ${Number(index) + 1} ${property === 'title' ? 'title' : 'source'}: ${message}`
     if (key === 'fields') {
       if (index === undefined) return message
       const setting = String(property ?? '').replace(/[A-Z]/g, match => ` ${match.toLowerCase()}`)
@@ -46,24 +48,36 @@ function describe(error: unknown, visual = false) {
   return path.length ? `${path.join('.')}: ${message}` : message
 }
 
-function readDraft(raw: string | null, project: ProjectDefinition, batch: Batch) {
-  if (raw === null) return { file: { ...project, items: selectedItems(batch) } }
+function readDraft(raw: string | null, project: ProjectDefinition, items: Item[], hasRows: boolean) {
+  if (raw === null) return { file: { ...project, items } }
   if (!raw.trim()) return {}
   try {
     const settings = JSON.parse(raw)
     if (settings?.items?.length) throw new Error('Use Load JSON file or Items → Import dataset to add sources. The editor accepts settings only.')
     const file = parseProject(settings, 'draft')
     if ((file.pdf?.file ?? '') !== (project.pdf?.file ?? '')) throw new Error('Use Items to change the PDF, or load a project file.')
-    if (batch.rows.length && sourceType(file) !== sourceType(project)) throw new Error('Clear the batch in Items before changing the source type.')
-    return { file: { ...file, items: selectedItems(batch) } }
+    if (hasRows && sourceType(file) !== sourceType(project)) throw new Error('Clear the batch in Items before changing the source type.')
+    return { file: { ...file, items } }
   } catch (error) {
     return { error: describe(error) }
   }
 }
 
-function Preview({ file, media, reviewing, add }: { file: ProjectFile; media: Map<string, File>; reviewing: boolean; add?: () => void }) {
-  const [itemIndex, setItemIndex] = useState(0)
-  const item = file.items[itemIndex] ?? file.items[0]
+function ReviewPreview({ checks }: { checks: string[] }) {
+  const [rubric, setRubric] = useState(() => emptyRubric(checks))
+  return <div className="rubric-preview">
+    <strong>Structured review</strong>
+    {checks.length ? <>
+      <small>Try the criteria. Practice reviews are never saved.</small>
+      <Rubric checks={checks} value={rubric} onChange={setRubric} />
+    </> : <small>Add a check to try the review criteria.</small>}
+  </div>
+}
+
+function Preview({ file, media, reviewing, add, index, select }: {
+  file: ProjectFile; media: Map<string, File>; reviewing: boolean; add?: () => void; index: number; select: (index: number) => void
+}) {
+  const item = file.items[index]
   const upload = item && media.get(item.source)
   const page = item && pdfPage(file.pdf, item.source)
   return (
@@ -73,16 +87,20 @@ function Preview({ file, media, reviewing, add }: { file: ProjectFile; media: Ma
         <div className="preview-heading"><ModalityIcon modality={file.modality} /><h2>{file.name || 'Untitled project'}</h2></div>
         <p>{file.instructions || 'Your instructions will appear here.'}</p>
         {item && <div className="preview-source">
-          {file.items.length > 1 ? <select aria-label="Preview source" value={file.items[itemIndex] ? itemIndex : 0}
-            onChange={event => setItemIndex(Number(event.target.value))}>
+          {file.items.length > 1 ? <select aria-label="Preview source" value={index}
+            onChange={event => select(Number(event.target.value))}>
             {file.items.map((entry, index) => <option key={index} value={index}>{entry.title}</option>)}
           </select> : <strong>{item.title}</strong>}
           <p>{page && file.pdf ? `${documentName(file.pdf.file, media)} · Page ${page}`
             : upload ? `${upload.name} · ${Math.ceil(upload.size / 1024)} KiB` : item.source}</p>
         </div>}
-        {reviewing && <div className="entry-list"><strong>Review criteria</strong>
-          <ul className="checklist">{file.review.checks.map((check, index) => <li key={index}>{check || `Check ${index + 1}`}</li>)}</ul>
-        </div>}
+        {reviewing && (file.review.mode === 'structured'
+          ? <ReviewPreview key={JSON.stringify([index, file.review.checks])} checks={file.review.checks} />
+          : <div className="entry-list">
+              <strong>Simple review</strong>
+              <small>One decision and a comment</small>
+              <ul className="checklist">{file.review.checks.map((check, index) => <li key={index}>{check || `Check ${index + 1}`}</li>)}</ul>
+            </div>)}
         {file.fields.map((field, index) => field.type === 'boxes' || field.type === 'turns'
           ? <section key={index} className="preview-media">
               <strong>{field.label}</strong><p>{field.help}</p>
@@ -103,13 +121,14 @@ export type BuilderStart = 'new' | 'import' | { file: ProjectDefinition; sources
 
 interface Props {
   userId: string
+  mediaAliases?: MediaAliases
   users: User[]
   start: BuilderStart
   close: () => void
   open: (id: string) => void
 }
 
-export function ProjectBuilder({ userId, users, start, close, open }: Props) {
+export function ProjectBuilder({ userId, users, start, mediaAliases, close, open }: Props) {
   const copy = typeof start === 'object' && 'file' in start ? start : undefined
   const dataset = typeof start === 'object' && 'dataset' in start ? start.dataset : undefined
   const title = copy ? 'Duplicate project' : start === 'import' ? 'Import project' : 'New project'
@@ -123,9 +142,17 @@ export function ProjectBuilder({ userId, users, start, close, open }: Props) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [dirty, setDirty] = useState(false)
+  const [testing, setTesting] = useState<ProjectFile>()
+  const [sample, setSample] = useState<Item>()
+  const reviewModeId = useId()
+  const reviewMode = project.review.mode ?? 'simple'
+  const testButton = useRef<HTMLButtonElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const json = raw !== null
-  const draft = useMemo(() => readDraft(raw, project, batch), [project, raw, batch])
+  const selection = useMemo(() => selectBatch(project, batch, mediaAliases), [project, batch, mediaAliases])
+  const draft = useMemo(() => readDraft(raw, project, selection.items, !!batch.rows.length), [project, raw, selection, batch.rows.length])
+  const sampleIndex = sample ? Math.max(0, selection.items.indexOf(sample)) : 0
+  const selectSample = (index: number) => setSample(selection.items[index])
   const original = copy && sourceType(project) === sourceType(copy.file) && project.pdf?.file === copy.file.pdf?.file
     ? newBatch(copy.sources, copy.pin && { ...copy.pin, previousPdf: project.pdf }) : undefined
   const next = sections[sections.indexOf(section) + 1]
@@ -199,27 +226,25 @@ export function ProjectBuilder({ userId, users, start, close, open }: Props) {
     setError('')
   }
 
-  async function create() {
+  function prepare(mode: 'preview' | 'import') {
     if (busy || reading) return
     if (!draft.file) return setError(draft.error || 'Load or paste a project definition.')
     if (draft.file.pdf && !draft.file.pdf.file) {
       if (!json) setSection('Items')
       return setError('Upload a PDF or choose one from the library in Visual → Items.')
     }
-    if (batch.library && !draft.file.items.length) {
+    if (!draft.file.items.length && (batch.library || mode === 'preview')) {
       if (!json) setSection('Items')
-      return setError('Select at least one dataset row or clear the batch.')
+      return setError(mode === 'preview' ? 'Select a source in Visual → Items to test this project.' : 'Select at least one dataset row or clear the batch.')
     }
     try {
-      const file = parseProject(draft.file, 'import')
-      if (file.members[userId] !== 'admin') {
+      const file = parseProject(draft.file, mode)
+      if (mode === 'import' && file.members[userId] !== 'admin') {
         if (!json) setSection('Team')
         return setError(`Include ${userId} as an admin in members.`)
       }
-      setBusy(true)
-      const { id } = await api.createProject(userId, importForm(file, batch, true))
-      open(id)
-      close()
+      setError('')
+      return file
     } catch (problem) {
       if (!json && problem instanceof ZodError) {
         const [key, index] = problem.issues[0].path
@@ -228,6 +253,24 @@ export function ProjectBuilder({ userId, users, start, close, open }: Props) {
         if (key === 'fields') selectField(Number(index) || 0)
       }
       setError(describe(problem, !json))
+    }
+  }
+
+  function test() {
+    const file = prepare('preview')
+    if (file) setTesting(file)
+  }
+
+  async function create() {
+    const file = prepare('import')
+    if (!file) return
+    setBusy(true)
+    try {
+      const { id } = await api.createProject(userId, importForm(file, batch, selection.indices, true))
+      open(id)
+      close()
+    } catch (problem) {
+      setError(messageOf(problem))
     } finally {
       setBusy(false)
     }
@@ -238,7 +281,7 @@ export function ProjectBuilder({ userId, users, start, close, open }: Props) {
     <button type="button" aria-pressed={json} disabled={busy || reading} onClick={() => !json && switchMode()}><Code2 size={16} />JSON</button>
   </div>
   const problem = error || draft.error
-  return (
+  return <>
     <Dialog title={title} className="project-builder" tools={tools} onClose={cancel}>
       <div className="builder-body" ref={body} inert={busy || reading}>
         <div className="builder-editor">
@@ -262,28 +305,44 @@ export function ProjectBuilder({ userId, users, start, close, open }: Props) {
               </>}
               {section === 'Fields' && <Fields fields={project.fields} onChange={fields => change({ fields })} active={field} select={selectField} />}
               {section === 'Review' && <div className="builder-stack">
+                <fieldset className="form-control" aria-describedby={reviewModeId}>
+                  <legend>Review mode</legend>
+                  <div className="choices">
+                    {(['simple', 'structured'] as const).map(mode => <label key={mode}>
+                      <input type="radio" name={reviewModeId} value={mode} checked={reviewMode === mode}
+                        onChange={() => change({ review: { ...project.review, mode } })} />
+                      {reviewModes[mode].label}
+                    </label>)}
+                  </div>
+                  <p id={reviewModeId} aria-live="polite">{reviewModes[reviewMode].description}</p>
+                </fieldset>
                 <div><h3>Review checklist</h3><p>What should reviewers verify before passing a task?</p></div>
-                <Entries name="Review check" values={project.review.checks} onChange={checks => change({ review: { checks } })} />
+                <Entries name="Review check" values={project.review.checks} onChange={checks => change({ review: { ...project.review, checks } })} />
               </div>}
               {section === 'Team' && <Team project={project} change={change} users={users} userId={userId} />}
               {section === 'Items' && <div className="builder-stack">
                 <div><h3>Source items</h3><p>Each selected row starts unassigned. You can also import items after creation.</p></div>
-                <SourceInputs userId={userId} project={project} batch={batch} original={original} building reading={reading} setReading={setReading}
+                <SourceInputs userId={userId} project={project} mediaAliases={mediaAliases} batch={batch} selection={selection} original={original} building reading={reading} setReading={setReading}
                   setError={setError} onChange={(next, pdf) => { setBatch(next); change({ pdf }) }} />
               </div>}
               {next && <button type="button" className="btn quiet builder-next" onClick={() => setSection(next)}>Next: {next}<ArrowRight size={15} /></button>}
             </div>
           </>}
         </div>
-        {draft.file ? <Preview file={draft.file} media={batch.media} reviewing={!json && section === 'Review'}
+        {draft.file ? <Preview file={draft.file} media={batch.media} reviewing={!json && section === 'Review'} index={sampleIndex} select={selectSample}
           add={json ? undefined : () => setSection('Fields')} /> : <aside className="builder-preview empty-state"><Eye size={22} />{raw?.trim() ? 'Fix the JSON to preview this project.' : 'Load a project to see the worker preview.'}</aside>}
       </div>
+      {(json || section !== 'Items') && <DuplicateOptions batch={batch} count={selection.duplicates.size} disabled={busy || reading}
+        onChange={next => { setBatch(next); setDirty(true); setError('') }} />}
       {problem && <div className="form-error" role="alert">{problem}</div>}
       <footer className="dialog-actions">
         {draft.file && <small>{draft.file.fields.length} {draft.file.fields.length === 1 ? 'field' : 'fields'} · {draft.file.items.length} {draft.file.items.length === 1 ? 'item' : 'items'}</small>}
         <button type="button" className="btn" disabled={busy} onClick={cancel}>Cancel</button>
+        <button type="button" className="btn" ref={testButton} disabled={busy || reading} onClick={test}><Play size={15} />Test project</button>
         <button type="button" className="btn primary" disabled={busy || reading} onClick={create}><FilePlus2 size={16} />{busy ? 'Creating…' : 'Create project'}</button>
       </footer>
     </Dialog>
-  )
+    {testing && <TestProject project={testing} media={batch.media} index={sampleIndex} select={selectSample}
+      close={() => { setTesting(undefined); requestAnimationFrame(() => testButton.current?.focus()) }} />}
+  </>
 }

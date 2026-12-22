@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { File, Search } from 'lucide-react'
 import { sourceType } from '../shared/imports.ts'
-import type { DatasetSummary, DatasetVersion, SourceConfig } from '../shared/types.ts'
+import { sameDocument } from '../shared/duplicates.ts'
+import type { DatasetSummary, DatasetVersion, MediaAliases, SourceConfig } from '../shared/types.ts'
 import { api, messageOf } from './api.ts'
 import { ModalityIcon } from './ui.tsx'
 
@@ -10,6 +11,7 @@ export const sourceLabels = { image: 'Image', text: 'Text', audio: 'Audio', pdf:
 interface Props {
   userId: string
   project?: SourceConfig
+  mediaAliases?: MediaAliases
   building?: boolean
   onPick: (dataset: DatasetVersion, latest: DatasetSummary) => void
   setReading: (reading: boolean) => void
@@ -36,7 +38,7 @@ function CatalogRow({ versions, choose, picking }: {
   </div>
 }
 
-export function DatasetCatalog({ userId, project, building, onPick, setReading }: Props) {
+export function DatasetCatalog({ userId, project, mediaAliases, building, onPick, setReading }: Props) {
   const [entries, setEntries] = useState<DatasetSummary[]>()
   const [error, setError] = useState('')
   const [query, setQuery] = useState('')
@@ -52,7 +54,8 @@ export function DatasetCatalog({ userId, project, building, onPick, setReading }
   const groups = new Map<string, DatasetSummary[]>()
   for (const entry of entries ?? []) {
     if (project && (project.modality !== entry.modality || (project.pdf && !entry.pdf)
-      || (!building && !project.pdf && entry.pdf) || (project.pdf?.file && project.pdf.file !== entry.pdf?.file))) continue
+      || (!building && !project.pdf && entry.pdf)
+      || (project.pdf?.file && entry.pdf && !sameDocument(project.pdf.file, entry.pdf.file, mediaAliases)))) continue
     if (!`${entry.name} ${sourceLabels[sourceType(entry)]}`.toLowerCase().includes(query.trim().toLowerCase())) continue
     const versions = groups.get(entry.datasetId) ?? []
     versions.push(entry)

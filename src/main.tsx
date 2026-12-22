@@ -7,6 +7,7 @@ import { Header } from './Header.tsx'
 import { Admin } from './Admin.tsx'
 import { Workbench } from './Workbench.tsx'
 import './styles.css'
+import './review.css'
 
 const appName = document.title
 
@@ -66,12 +67,26 @@ function App() {
     }
   }
 
-  const write: Write = async (path, body, text) => {
+  async function refreshQueue() {
+    if (!session || busy) throw new Error('Another operation is in progress.')
+    setBusy(true)
+    try {
+      const workspace = await api.workspace(session.user.id, session.workspace.project.id)
+      setSession({ ...session, workspace })
+      setDirty(false)
+      setNotice(undefined)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const write: Write = async (path, body, success) => {
     if (!session || busy) throw new Error('Another operation is in progress.')
     setBusy(true)
     const { user, workspace: { project } } = session
     try {
-      await api.write(user.id, project.id, path, body)
+      const result = await api.write(user.id, project.id, path, body)
+      const text = typeof success === 'string' ? success : success(result)
       setDirty(false)
       try {
         const workspace = await api.workspace(user.id, project.id)
@@ -98,8 +113,10 @@ function App() {
     <div className="app" aria-busy={busy}>
       <Header {...session} navigate={navigate} />
       {workspace.role === 'admin'
-        ? <Admin key={view} userId={session.user.id} workspace={workspace} write={write} busy={busy} />
-        : <Workbench key={view} workspace={workspace} users={users} write={write} busy={busy} dirty={dirty} setDirty={setDirty} />}
+        ? <Admin key={view} userId={session.user.id} users={session.users} workspace={workspace} write={write} busy={busy} />
+        : <Workbench key={view} workspace={workspace} users={users} write={write} busy={busy}
+            dirty={dirty} setDirty={setDirty} refreshQueue={refreshQueue}
+            refreshWorkspace={() => navigate(session.user.id, workspace.project.id)} />}
       {notice && (
         <div className={`notice ${notice.error ? 'error' : ''}`} role={notice.error ? 'alert' : 'status'}>
           {notice.error ? <CircleAlert size={18} /> : <CircleCheck size={18} />}

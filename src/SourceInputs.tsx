@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Database, FileUp, Files, Table2, Trash2, Upload } from 'lucide-react'
+import type { RowSelection } from '../shared/duplicates.ts'
 import { extensions, maxItems, readDataset, sourceType } from '../shared/imports.ts'
-import type { SourceConfig } from '../shared/types.ts'
+import type { MediaAliases, SourceConfig } from '../shared/types.ts'
 import { messageOf } from './api.ts'
 import { DatasetCatalog } from './DatasetCatalog.tsx'
 import { documentName, libraryBatch, newBatch, prepareFiles, type Batch } from './imports.ts'
@@ -9,6 +10,8 @@ import { documentName, libraryBatch, newBatch, prepareFiles, type Batch } from '
 interface Props {
   project: SourceConfig & { name?: string }
   batch: Batch
+  selection: RowSelection
+  mediaAliases?: MediaAliases
   onChange: (batch: Batch, pdf: SourceConfig['pdf']) => void
   reading: boolean
   setReading: (reading: boolean) => void
@@ -31,12 +34,12 @@ function DatasetGuide({ project }: { project: SourceConfig }) {
   </p>
 }
 
-function FileInputs({ project, batch, onChange, reading, setReading, setError, original, building, userId, dataset, reset }: Props & {
+function FileInputs({ project, batch, onChange, reading, setReading, setError, original, building, mediaAliases, dataset, reset }: Props & {
   dataset: boolean; reset: () => void
 }) {
   const [dragging, setDragging] = useState(false)
   const { pdf } = project
-  const { rows, media, excluded } = batch
+  const { rows, media } = batch
   const type = sourceType(project)
   const formats = extensions[dataset ? 'dataset' : type]
   const limit = dataset || type === 'text' ? 2 : 32
@@ -48,10 +51,10 @@ function FileInputs({ project, batch, onChange, reading, setReading, setError, o
     setReading(true)
     try {
       if (dataset && files.length !== 1) throw new Error('Choose one dataset at a time.')
-      const incoming = dataset ? { rows: await readDataset(files[0], project), media: [], pdf } : await prepareFiles(files, project)
+      const incoming = dataset ? { rows: await readDataset(files[0], project), media: [], pdf } : await prepareFiles(files, project, mediaAliases)
       if (rows.length + incoming.rows.length > maxItems) throw new Error(`Stage at most ${maxItems} rows at a time.`)
       const name = batch.name ?? (building && project.name ? project.name : files[0].name).slice(0, 160)
-      onChange({ rows: [...rows, ...incoming.rows], media: new Map([...media, ...incoming.media]), excluded, name }, incoming.pdf)
+      onChange({ ...batch, rows: [...rows, ...incoming.rows], media: new Map([...media, ...incoming.media]), name }, incoming.pdf)
     } catch (error) {
       setError(messageOf(error))
     } finally {
@@ -74,7 +77,7 @@ function FileInputs({ project, batch, onChange, reading, setReading, setError, o
     </button>}
     {dataset && pdf && !pdf.file ? <p>Upload a PDF first, then import a dataset of pages from that document.</p>
       : !dataset && pdf && rows.length > 0 && media.has(pdf.file) ? <p>Each selected page becomes one source item.</p> : <>
-      <label className={`file-drop${dragging ? ' dragging' : ''}`}
+      <label className={`file-drop${rows.length ? ' compact' : ''}${dragging ? ' dragging' : ''}`}
         onDragOver={event => { event.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)}
         onDrop={event => { event.preventDefault(); setDragging(false); void stage(Array.from(event.dataTransfer.files)) }}>
         <input type="file" aria-label={prompt} accept={formats.map(format => `.${format}`).join(',')} multiple={!dataset && !pdf}
@@ -87,19 +90,30 @@ function FileInputs({ project, batch, onChange, reading, setReading, setError, o
         <span>{reading ? 'Checking files…' : <><strong>{prompt}</strong> or drop here</>}</span>
         <small>{formats.join(', ').toUpperCase()} · Up to {limit} MiB per batch</small>
       </label>
-      {dataset ? <DatasetGuide project={project} /> : <p>{pdf
+      {dataset ? <DatasetGuide project={project} /> : !rows.length && <p>{pdf
         ? `${pdf.file ? 'Use the same PDF. ' : ''}Choose which pages to include after upload.`
         : 'Each file becomes one source item with the filename as its title.'}</p>}
     </>}
   </>
 }
 
+export function DuplicateOptions({ batch, count, onChange, disabled }: {
+  batch: Batch; count: number; onChange: (batch: Batch) => void; disabled?: boolean
+}) {
+  if (!count && !batch.includeDuplicates) return null
+  return <div className="duplicate-options">
+    <strong aria-live="polite">{count} {count === 1 ? 'duplicate' : 'duplicates'} {batch.includeDuplicates ? 'included' : 'skipped'}</strong>
+    <label><input type="checkbox" disabled={disabled} checked={!!batch.includeDuplicates}
+      onChange={event => onChange({ ...batch, includeDuplicates: event.target.checked })} />Include duplicates</label>
+  </div>
+}
+
 export function SourceInputs(props: Props) {
-  const { project, batch, onChange, setReading, setError, building, userId } = props
+  const { project, batch, onChange, setReading, setError, building, userId, selection, mediaAliases } = props
   const [input, setInput] = useState<'files' | 'dataset' | 'library'>(batch.library ? 'library' : 'files')
   const { pdf } = project
   const { rows, media, excluded, library } = batch
-  const count = rows.length - excluded.size
+  const { items, duplicates } = selection
 
   function switchInput(value: typeof input) {
     setInput(value)
@@ -123,7 +137,7 @@ export function SourceInputs(props: Props) {
         }
       }}>Clear files</button>
     </div>
-    return <DatasetCatalog userId={userId} project={project} building={building} setReading={setReading} onPick={entry => {
+    return <DatasetCatalog userId={userId} project={project} mediaAliases={mediaAliases} building={building} setReading={setReading} onPick={entry => {
       const document = entry.pdf && !pdf?.file ? { ...entry.pdf, groupByProblem: pdf?.groupByProblem ?? false } : pdf
       onChange(libraryBatch(entry, pdf), document)
     }} />
@@ -149,11 +163,13 @@ export function SourceInputs(props: Props) {
       </div>}
     </>}
     {!!rows.length && <div className="batch-preview">
+      <DuplicateOptions batch={batch} count={duplicates.size} onChange={next => onChange(next, pdf)} />
       <div className="batch-tools">
-        <strong aria-live="polite">{count} of {rows.length} selected</strong>
-        <button className="btn quiet" type="button" onClick={() => onChange({ ...batch, excluded: count === rows.length ? new Set(rows.keys()) : new Set() }, pdf)}>
-          {count === rows.length ? 'Select none' : 'Select all'}
-        </button>
+        <strong aria-live="polite">{items.length} of {rows.length} selected</strong>
+        {(!!items.length || !!excluded.size) && <button className="btn quiet" type="button"
+          onClick={() => onChange({ ...batch, excluded: excluded.size ? new Set() : new Set(rows.keys()) }, pdf)}>
+          {excluded.size ? 'Select all' : 'Select none'}
+        </button>}
         <button className="icon-btn" type="button" aria-label="Clear batch" title="Clear batch" onClick={() => {
           if (library) {
             onChange(newBatch(), library.previousPdf)
@@ -166,12 +182,21 @@ export function SourceInputs(props: Props) {
         }}><Trash2 size={15} /></button>
       </div>
       <div className="batch-rows" role="group" aria-label="Rows to import">
-        {rows.map((row, index) => <label key={index}>
-          <input type="checkbox" checked={!excluded.has(index)} aria-label={row.title} onChange={() => toggle(index)} />
-          <span><strong>{row.title}</strong>
-            {project.modality === 'text' ? <small>{row.source.slice(0, 150)}</small> : !pdf && !media.has(row.source) && <small>{row.source}</small>}
-          </span>
-        </label>)}
+        {rows.map((row, index) => {
+          const match = duplicates.get(index)
+          const skipped = match !== undefined && !batch.includeDuplicates
+          return <label key={index}>
+            {rows.length > 1 && <small className="row-number" aria-hidden="true">{index + 1}</small>}
+            <input type="checkbox" disabled={skipped} checked={!excluded.has(index) && !skipped} aria-label={row.title}
+              aria-describedby={match !== undefined ? `match-${index}` : undefined} onChange={() => toggle(index)} />
+            <span><strong>{row.title}</strong>
+              {project.modality === 'text' ? <small>{row.source.slice(0, 150)}</small> : !pdf && !media.has(row.source) && <small>{row.source}</small>}
+            </span>
+            {match !== undefined && <small id={`match-${index}`} className="row-match">
+              {match === 'project' ? 'Already in project' : `Same as row ${match + 1}`}
+            </small>}
+          </label>
+        })}
       </div>
     </div>}
   </div>
